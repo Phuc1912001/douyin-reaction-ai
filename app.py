@@ -372,14 +372,11 @@ def make_video(sc: dict | None, force_script: bool = False, only_script: bool = 
     return sc
 
 
-b1, b2 = st.columns([1, 1])
-if b1.button("🎬 Tạo video", type="primary", width="stretch"):
+if st.button("🎬 Tạo video", type="primary", width="stretch"):
     if preview:
         S.draft = make_video(None, only_script=True)
     else:
         make_video(None)
-if b2.button("✍️ Viết lại kịch bản", width="stretch"):
-    S.draft = make_video(None, force_script=True, only_script=True)
 
 if preview and S.get("draft") and S.draft.get("su_kien") is not None:
     st.markdown("**Kịch bản** — sửa câu nói, mốc giây, chữ meme rồi bấm Render.")
