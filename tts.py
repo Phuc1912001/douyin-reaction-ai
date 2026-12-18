@@ -8,8 +8,10 @@ Giá trị giọng là chuỗi: "vi-VN-..." (edge), "deep" (edge trầm), "eleve
 from __future__ import annotations
 
 import asyncio
+import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import edge_tts
@@ -31,13 +33,38 @@ if ELEVEN_KEY:
     VOICES = {"Adam – ElevenLabs (trầm, TikTok)": f"eleven:{ELEVEN_VOICE}", **VOICES}
 DEFAULT_VOICE = "vi-VN-HoaiMyNeural"
 
-DEEP_PITCH = config.get("DEEP_PITCH", "-12Hz")
+DEEP_PITCH = int(str(config.get("DEEP_PITCH", "-12")).replace("Hz", ""))
 # Thêm độ ấm: tăng bass, giảm chói, nén nhẹ cho giọng "dày" như lồng tiếng.
 DEEP_FILTER = "equalizer=f=110:t=q:w=1.2:g=5,equalizer=f=4500:t=q:w=1.5:g=-3,acompressor=threshold=-18dB:ratio=3"
 
 
-async def _save(text: str, voice: str, out: str, rate: str, pitch: str) -> None:
-    await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(out)
+BASE_RATE = int(config.get("TTS_RATE", 8))  # nói nhanh hơn 8%: nghe tự nhiên kiểu TikTok, đỡ đều đều
+
+
+async def _save(text: str, voice: str, out: str, rate: str, pitch: str, volume: str = "+0%") -> None:
+    await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, volume=volume).save(out)
+
+
+def _sign(n: int, unit: str) -> str:
+    return f"{'+' if n >= 0 else ''}{int(n)}{unit}"
+
+
+def _sentences(text: str) -> list[str]:
+    """Tách câu, giữ dấu câu cuối: "Ơ kìa! Thật hả?" → ["Ơ kìa!", "Thật hả?"]."""
+    parts = [p.strip() for p in re.findall(r"[^.!?…]+(?:[.!?…]+|$)", text)]
+    return [p for p in parts if re.search(r"\w", p)] or [text]
+
+
+def _mood(sentence: str) -> tuple[int, int, int]:
+    """(tốc độ %, cao độ Hz, âm lượng %) theo dấu câu: cảm thán thì nhanh, cao, to; hỏi thì cao giọng."""
+    s = sentence.rstrip()
+    if s.endswith("!"):
+        return 12, 10, 15
+    if s.endswith("?"):
+        return 4, 14, 5
+    if s.endswith(("...", "…")):
+        return -8, -4, 0
+    return 0, 0, 0
 
 
 def _run(coro) -> None:
@@ -62,14 +89,48 @@ def _run(coro) -> None:
         raise err[0]
 
 
-def _edge(text: str, out: str, voice: str, speed: int, pitch: str = "+0Hz") -> None:
-    rate = f"{'+' if speed >= 0 else ''}{int(speed)}%"
-    _run(_save(text, voice, out, rate, pitch))
+def _say(text: str, voice: str, out: str, mood: tuple[int, int, int], base: tuple[int, int]) -> None:
+    """Một câu edge-tts. mood = (tốc độ %, cao độ Hz, âm lượng %) có nhấn nhá; base = (tốc độ %, cao độ Hz) giọng thường.
+    Dịch vụ miễn phí hay từ chối ngẫu nhiên khi gọi dồn dập → thử lại, chờ lâu dần; lần cuối dùng giọng thường."""
+    tries = 6
+    for k in range(tries):
+        rate, pitch, vol = mood if k < tries - 1 else (*base, 0)
+        try:
+            _run(_save(text, voice, out, _sign(rate, "%"), _sign(pitch, "Hz"), _sign(vol, "%")))
+            if Path(out).exists() and Path(out).stat().st_size > 0:
+                return
+        except Exception:
+            if k == tries - 1:
+                raise
+        time.sleep(1.5 * (k + 1))
+    raise RuntimeError("edge-tts không trả về âm thanh")
+
+
+def _edge(text: str, out: str, voice: str, speed: int, pitch: int = 0) -> None:
+    """Đọc từng câu với nhịp/cao độ riêng theo cảm xúc, rồi nối lại với khoảng nghỉ ngắn."""
+    from pydub import AudioSegment
+
+    config.ensure_ffmpeg_on_path()
+    sents = _sentences(text)
+    base = (BASE_RATE + speed, pitch)
+    if len(sents) == 1:
+        r, h, v = _mood(sents[0])
+        _say(sents[0], voice, out, (base[0] + r, base[1] + h, v), base)
+        return
+    audio = AudioSegment.empty()
+    for i, s in enumerate(sents):
+        part = f"{out}.{i}.mp3"
+        r, h, v = _mood(s)
+        _say(s, voice, part, (base[0] + r, base[1] + h, v), base)
+        seg = AudioSegment.from_file(part)
+        Path(part).unlink(missing_ok=True)
+        audio += seg + AudioSegment.silent(duration=90 if s.endswith(",") else 160)
+    audio.export(out, format="mp3", bitrate="128k")
 
 
 def _deep(text: str, out: str, speed: int) -> None:
     raw = out + ".raw.mp3"
-    _edge(text, raw, "vi-VN-NamMinhNeural", speed - 5, DEEP_PITCH)
+    _edge(text, raw, "vi-VN-NamMinhNeural", speed - 8, DEEP_PITCH)
     subprocess.run(
         [config.ffmpeg_bin("ffmpeg"), "-y", "-loglevel", "error", "-i", raw, "-af", DEEP_FILTER, out],
         check=True, timeout=60,

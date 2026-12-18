@@ -108,26 +108,49 @@ Bản phân tích video (JSON):
 
 
 # ---------------------------------------------------------------- Giai đoạn 5
-def script_prompt(analysis: dict, style: str, duration: float, layout: str, reaction: str | None = None) -> str:
+def timing_prompt(analysis: dict, sentences: list[str], duration: float, layout: str) -> str:
+    """Có reaction sẵn: AI KHÔNG viết lời, chỉ chọn giây cho từng câu (đánh số) + hiệu ứng."""
+    numbered = "\n".join(f"[{i}] {s}" for i, s in enumerate(sentences, 1))
+    n = len(sentences)
+    return f"""Bạn là người dựng video reaction. Lời bình đã viết sẵn, chia thành {n} câu đánh số bên dưới.
+Giọng AI sẽ đọc NGUYÊN VĂN TẤT CẢ các câu này trong video dài {duration:.1f} giây.
+
+Việc của bạn: chọn giây bắt đầu đọc cho từng nhóm câu, sao cho mỗi câu được đọc ĐÚNG LÚC cảnh nó nói tới
+đang diễn ra (dựa vào "dien_bien" trong bản phân tích), và thêm hiệu ứng hài.
+
+Luật:
+- Dùng MỖI số câu từ 1 đến {n} đúng một lần, theo thứ tự tăng dần. Không bỏ câu nào.
+- Mỗi sự kiện "noi" gồm 1-3 câu liền nhau ("cau_so"). Nhóm đầu tiên ở giây 0.
+- Lời bình kể theo diễn biến video nên phải RẢI TỪ ĐẦU ĐẾN CUỐI video: câu nói về cảnh cuối thì đặt gần giây {duration:.0f}.
+  KHÔNG dồn hết vào đầu video.
+- Mốc giây là số giây (ví dụ 75.5), trong khoảng 0 đến {duration:.1f}. Giữa hai nhóm nên cách nhau đủ để đọc xong (~3 chữ mỗi giây).
+- Hiệu ứng: "zoom" (phóng to, "keo_dai" giây), "dung_hinh" (dừng hình, "keo_dai" giây), "chu_to" (chữ meme, "chu" tối đa 6 chữ, IN HOA).
+  Thêm 2-{max(3, int(duration / 20))} hiệu ứng ở điểm hài nhất. "keo_dai" từ 0.8 đến 2.5.
+
+Các câu lời bình:
+{numbered}
+
+Trả về DUY NHẤT JSON:
+{{
+  "layout": "{layout}",
+  "tieu_de": "tiêu đề giật tít ngắn",
+  "su_kien": [
+    {{"giay": 0.0, "loai": "noi", "cau_so": [1, 2]}},
+    {{"giay": 12.5, "loai": "noi", "cau_so": [3]}},
+    {{"giay": 14.0, "loai": "zoom", "keo_dai": 1.5}},
+    {{"giay": 20.0, "loai": "dung_hinh", "keo_dai": 1.5}}
+  ]
+}}
+
+Bản phân tích video (JSON):
+{analysis_text(analysis)}
+"""
+
+
+def script_prompt(analysis: dict, style: str, duration: float, layout: str) -> str:
     persona = STYLES.get(style, next(iter(STYLES.values())))
     n_max = max(6, int(duration / 10))
-    if reaction:
-        n_max = max(n_max, 8)
-        from_reaction = f"""
-LỜI REACTION ĐÃ VIẾT SẴN (người xem đã đọc và muốn video đọc đúng đoạn này):
-<<<
-{reaction.strip()}
->>>
-Luật bắt buộc khi có lời reaction sẵn:
-- Các câu "noi" PHẢI lấy từ lời reaction trên, theo đúng thứ tự: cắt thành từng câu ngắn, giữ nguyên chữ và giọng văn,
-  chỉ được rút gọn cho vừa nhịp. KHÔNG bịa ý mới, KHÔNG bỏ ý chính nào.
-- Đặt mỗi câu vào đúng giây cảnh đó xảy ra (dựa vào "dien_bien" trong bản phân tích).
-- Bỏ emoji khỏi "cau" (máy đọc không đọc được emoji).
-- "loi_binh" trả về chuỗi rỗng "".
-"""
-        word_limit = 30
-    else:
-        from_reaction, word_limit = "", 20
+    from_reaction, word_limit = "", 20
     return f"""{persona}
 
 Nhiệm vụ: viết KỊCH BẢN EDIT cho video reaction tự động từ video Douyin dài {duration:.1f} giây,
@@ -142,6 +165,11 @@ Luật kịch bản:
   "chu_to" (chữ meme to trên màn hình, "chu" tối đa 6 chữ, IN HOA), "dung_hinh" (dừng hình, "keo_dai" giây).
 - Có ít nhất 2 hiệu ứng hài (zoom / chu_to / dung_hinh). "keo_dai" từ 0.8 đến 2.5.
 - Các câu "noi" cách nhau ít nhất 3 giây để không chồng lên nhau.
+- "cau" là lời để MÁY ĐỌC THÀNH TIẾNG, nên:
+  + GIỮ ĐỦ dấu câu: dấu phẩy để ngắt hơi, "!" khi cảm thán, "?" khi hỏi, "..." khi ngập ngừng. Không bỏ dấu câu.
+  + Viết đủ dấu tiếng Việt. Không viết tắt kiểu teencode (ko, j, đc, vs, k): viết "không", "gì", "được", "với".
+  + Từ lóng đọc được thì giữ (khum, xỉu, ét o ét), từ viết tắt tiếng Anh thì viết theo cách đọc.
+  + Có cảm xúc: dùng từ cảm thán (trời ơi, ơ kìa, ủa, ê) và dấu "!" "?" để giọng đọc lên xuống.
 
 Trả về DUY NHẤT JSON:
 {{

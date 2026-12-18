@@ -61,6 +61,8 @@ class VideoFile:
     title: str = ""
     duration: float = 0.0
     has_audio: bool = True
+    width: int = 0
+    height: int = 0
 
 
 # ------------------------------------------------------------------ link
@@ -217,14 +219,7 @@ def video_key(text: str) -> tuple[str, str]:
     return f"dy_{vid}", url
 
 
-def download(text: str, dest_dir: Path | None = None, report=_noop) -> VideoFile:
-    """Dán link/text chia sẻ → VideoFile (nén nếu cần; cắt nếu có đặt MAX_SECONDS).
-
-    report(a, b, chữ, est) nhận tiến độ 0–1: 0–5% đọc link, 5–75% tải, 75–100% cắt/nén.
-    """
-    sub = lambda lo, hi: (lambda a, b=None, d="", est=None: report(  # noqa: E731
-        lo + (hi - lo) * a, None if b is None else lo + (hi - lo) * b, d, est))
-    report(0.0, 0.05, "Đang đọc link…", 3)
+def _fetch_info(text: str) -> tuple[str, str, dict]:
     vid, url = resolve_id(text)
     info = None
     if config.DOUYIN_API_URL:
@@ -234,6 +229,31 @@ def download(text: str, dest_dir: Path | None = None, report=_noop) -> VideoFile
             info = None  # thử cách trực tiếp
     if info is None:
         info = _info_direct(vid)
+    return vid, url, info
+
+
+def download_original(text: str, dest_dir: Path | None = None, report=_noop) -> VideoFile:
+    """Tải video GỐC (không nén, không cắt) để đăng lại. report: 0–5% đọc link, 5–100% tải."""
+    report(0.0, 0.05, "Đang đọc link…", 3)
+    vid, url, info = _fetch_info(text)
+    raw = Path(dest_dir or config.TMP_DIR) / f"dy_{vid}_orig_{uuid.uuid4().hex[:6]}.mp4"
+    _download_file(info["play_url"], raw, lambda a, b=None, d="", est=None: report(
+        0.05 + 0.95 * a, None if b is None else 0.05 + 0.95 * b, d, est))
+    meta = probe(str(raw))
+    return VideoFile(path=str(raw), video_id=f"dy_{vid}", source_url=url, author=info["author"],
+                     title=info["title"], duration=meta["duration"], has_audio=meta["has_audio"],
+                     width=meta["width"], height=meta["height"])
+
+
+def download(text: str, dest_dir: Path | None = None, report=_noop) -> VideoFile:
+    """Dán link/text chia sẻ → VideoFile (nén nếu cần; cắt nếu có đặt MAX_SECONDS).
+
+    report(a, b, chữ, est) nhận tiến độ 0–1: 0–5% đọc link, 5–75% tải, 75–100% cắt/nén.
+    """
+    sub = lambda lo, hi: (lambda a, b=None, d="", est=None: report(  # noqa: E731
+        lo + (hi - lo) * a, None if b is None else lo + (hi - lo) * b, d, est))
+    report(0.0, 0.05, "Đang đọc link…", 3)
+    vid, url, info = _fetch_info(text)
     dest_dir = dest_dir or config.TMP_DIR
     raw = Path(dest_dir) / f"dy_{vid}_{uuid.uuid4().hex[:6]}.mp4"
     _download_file(info["play_url"], raw, sub(0.05, 0.75))

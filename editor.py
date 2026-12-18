@@ -82,10 +82,33 @@ def _fit_speeches(speeches: list[Speech], plan: Plan, voice: str, work: Path) ->
                 continue
             over = s.dur - gap
         is_last = i + 1 >= len(speeches)
-        # câu cuối thì giữ khung hình cuối video; các câu khác dừng hình ngay khi bắt đầu nói
-        plan.add_freeze(plan.duration if is_last else s.t, min(over + 0.2, MAX_AUTO_FREEZE))
+        if is_last:  # câu cuối: giữ khung hình cuối video tới khi nói xong
+            plan.add_freeze(plan.duration, over + 0.2)
+            continue
+        # dừng hình một chút; còn thiếu thì lùi câu sau lại để hai câu không đè lên nhau
+        freeze = min(over + 0.2, MAX_AUTO_FREEZE)
+        plan.add_freeze(s.t, freeze)
+        left = over + 0.2 - freeze
+        if left > 0:
+            nxt_s = speeches[i + 1]
+            pushed = nxt_s.t + left
+            if pushed >= plan.duration - 0.1:  # hết video: dồn về cuối, câu sau sẽ dừng hình ở khung cuối
+                pushed = plan.duration
+            nxt_s.t = round(pushed, 2)
+            for a, b in zip(speeches[i + 1:], speeches[i + 2:]):  # giữ đúng thứ tự
+                b.t = max(b.t, a.t)
+    end = _place(speeches, plan)
+    if end > plan.total:  # lời bình dài hơn video: giữ khung hình cuối tới khi đọc xong
+        plan.add_freeze(plan.duration, end - plan.total + 0.3)
+
+
+def _place(speeches: list[Speech], plan: Plan) -> float:
+    """Mốc đọc trên video đầu ra; câu sau luôn bắt đầu sau khi câu trước đọc xong. Trả về lúc đọc xong câu cuối."""
+    end = 0.0
     for s in speeches:
-        s.out_t = plan.out_time(s.t)
+        s.out_t = max(plan.out_time(s.t), end + 0.1 if end else 0.0)
+        end = s.out_t + s.dur
+    return end
 
 
 def _voice_track(speeches: list[Speech], total: float, out: Path) -> None:
@@ -252,8 +275,7 @@ def render(
         _fit_speeches(speeches, plan, voice, work)
         joined = _render_segments(video_path, info, plan, work, report)
         # sau khi gộp đoạn, mốc dừng hình có thể dời chút → tính lại thời điểm nói
-        for s in speeches:
-            s.out_t = plan.out_time(s.t)
+        _place(speeches, plan)
         total = plan.total
 
         report(0.67, None, "Đang ghép giọng AI đúng giây + nhỏ tiếng video gốc…")
