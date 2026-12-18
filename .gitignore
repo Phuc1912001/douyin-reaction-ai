@@ -1,0 +1,9 @@
+.venv/
+.streamlit/secrets.toml
+*.mp4
+*.mp3
+*.wav
+cache.db
+tmp/
+output/
+__pycache__/
