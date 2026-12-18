@@ -1,0 +1,3 @@
+[server]
+# Cho phép tải file video lớn (MB)
+maxUploadSize = 2000

@@ -172,7 +172,7 @@ def _info_direct(video_id: str) -> dict:
 
 
 def _download_file(play_url: str, dest: Path) -> None:
-    limit = config.MAX_DOWNLOAD_MB * 1024 * 1024
+    limit = config.MAX_DOWNLOAD_MB * 1024 * 1024 or float("inf")  # 0 = không giới hạn
     try:
         with requests.get(play_url, headers=HEADERS, stream=True, timeout=60) as r:
             if r.status_code in (403, 429):
@@ -228,8 +228,8 @@ def download(text: str, dest_dir: Path | None = None) -> VideoFile:
 
 def from_upload(data: bytes, filename: str = "upload.mp4", dest_dir: Path | None = None) -> VideoFile:
     """File người dùng tải lên → VideoFile. ID = hash nội dung, để file trùng cũng dùng được cache."""
-    if len(data) > config.MAX_DOWNLOAD_MB * 1024 * 1024 * 4:
-        raise DownloadError("File quá nặng, hãy chọn video ngắn hơn nhé.")
+    if config.MAX_DOWNLOAD_MB and len(data) > config.MAX_DOWNLOAD_MB * 1024 * 1024:
+        raise DownloadError(f"File nặng hơn {config.MAX_DOWNLOAD_MB}MB, chọn video ngắn hơn nhé.")
     vid = "up_" + hashlib.sha1(data).hexdigest()[:16]
     ext = Path(filename).suffix.lower() or ".mp4"
     raw = Path(dest_dir or config.TMP_DIR) / f"{vid}_{uuid.uuid4().hex[:6]}{ext}"

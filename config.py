@@ -38,7 +38,7 @@ MEDIA_RES = str(_secret("MEDIA_RES", "LOW")).upper()
 FPS = float(_secret("FPS", 1))
 THINKING_BUDGET = int(_secret("THINKING_BUDGET", 0))
 MAX_SECONDS = int(_secret("MAX_SECONDS", 60))
-MAX_DOWNLOAD_MB = int(_secret("MAX_DOWNLOAD_MB", 50))
+MAX_DOWNLOAD_MB = int(_secret("MAX_DOWNLOAD_MB", 0))  # 0 = không giới hạn dung lượng
 DAILY_LIMIT = int(_secret("DAILY_LIMIT", 5))
 DOUYIN_API_URL = (_secret("DOUYIN_API_URL", "") or "").rstrip("/")
 
