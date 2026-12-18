@@ -293,7 +293,10 @@ import tts  # noqa: E402  (chỉ cần khi tạo video)
 
 v1, v2, v3 = st.columns(3)
 layout = v1.radio("Khung hình", ["9:16", "16:9"], horizontal=True)
-voice_label = v2.selectbox("Giọng đọc", list(tts.VOICES))
+voice_label = v2.selectbox(
+    "Giọng đọc", list(tts.VOICES),
+    help="Muốn giọng Adam thật của ElevenLabs: thêm ELEVENLABS_API_KEY vào Secrets (gói free ~10.000 ký tự/tháng).",
+)
 preview = v3.toggle("Xem trước kịch bản", value=False, help="Tắt để chạy tự động 100%")
 
 
