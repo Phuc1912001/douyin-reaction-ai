@@ -56,6 +56,11 @@ def make_config(*, json_mode: bool = False, max_tokens: int | None = None, think
 def _translate(e: errors.APIError) -> Exception:
     if getattr(e, "code", None) == 429:
         return QuotaError(QUOTA_MESSAGE)
+    if getattr(e, "code", None) == 402:
+        return QuotaError(
+            "Tài khoản Gemini đã hết tiền trả trước. Nạp thêm trong AI Studio (Billing), "
+            "hoặc tạo API key ở một project chưa bật thanh toán để dùng gói miễn phí."
+        )
     msg = getattr(e, "message", None) or str(e)
     if getattr(e, "code", None) in (401, 403) or "API key" in msg:
         return AIError("API key Gemini không hợp lệ hoặc đã bị khóa. Kiểm tra lại GEMINI_API_KEY.")

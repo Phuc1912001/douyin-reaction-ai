@@ -32,8 +32,8 @@ def get(name: str, default=None):
 
 
 GEMINI_API_KEY = _secret("GEMINI_API_KEY")
-MODEL_ANALYZE = _secret("MODEL_ANALYZE", "gemini-flash-latest")
-MODEL_TEXT = _secret("MODEL_TEXT", "gemini-flash-lite-latest")
+MODEL_ANALYZE = _secret("MODEL_ANALYZE", "gemini-2.5-flash")
+MODEL_TEXT = _secret("MODEL_TEXT", "gemini-2.5-flash-lite")
 MEDIA_RES = str(_secret("MEDIA_RES", "LOW")).upper()
 FPS = float(_secret("FPS", 1))
 THINKING_BUDGET = int(_secret("THINKING_BUDGET", 0))
