@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import time
+from pathlib import Path
 
 from google.genai import errors, types
 
@@ -69,10 +70,17 @@ def normalize(data: dict, duration: float | None = None) -> dict:
     return data
 
 
-def _upload(path: str):
+def _noop(*_a, **_k) -> None:
+    pass
+
+
+def _upload(path: str, report=_noop):
     c = ai.client()
+    size_mb = Path(path).stat().st_size / 1048576
     try:
+        report(0.0, 0.2, f"Đang gửi video ({size_mb:.1f} MB) lên Gemini…", 3 + size_mb / 2)
         f = c.files.upload(file=path)
+        report(0.2, 0.35, "Gemini đang xử lý video…", 10)
         waited = 0
         while f.state and f.state.name == "PROCESSING":
             if waited > 300:
@@ -88,14 +96,15 @@ def _upload(path: str):
 
 
 def analyze(path: str, video_id: str = "", fps: float | None = None, media_res: str | None = None,
-            duration: float | None = None) -> dict:
+            duration: float | None = None, report=_noop) -> dict:
     """Upload video lên Gemini Files API, chờ ACTIVE, rồi yêu cầu JSON phân tích.
 
     Mặc định media_resolution LOW và 1 khung hình/giây để tiết kiệm token.
     Video cắt cảnh rất nhanh: tăng fps lên 2–5. Chữ nhỏ đọc sai: media_res="HIGH".
     """
     fps = fps or config.FPS
-    f = _upload(path)
+    f = _upload(path, report)
+    report(0.35, 1.0, "AI đang xem video và dịch lời thoại…", 10 + (duration or 30) * 0.5)
     try:
         resp = ai.generate(
             config.MODEL_ANALYZE,
@@ -114,5 +123,6 @@ def analyze(path: str, video_id: str = "", fps: float | None = None, media_res: 
             ai.client().files.delete(name=f.name)
         except Exception:
             pass
+    report(0.98, None, "Đang đọc kết quả…")
     cache.log_usage(video_id, "analyze", config.MODEL_ANALYZE, resp.usage_metadata)
     return normalize(ai.parse_json(resp.text), duration)

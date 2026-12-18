@@ -60,7 +60,8 @@ class Plan:
 # ------------------------------------------------------------------ bước 1–2
 def _synth_all(speeches: list[Speech], voice: str, work: Path, report) -> None:
     for i, s in enumerate(speeches):
-        report(f"Đang đọc câu {i + 1}/{len(speeches)}…")
+        n = len(speeches)
+        report(0.20 * i / n, 0.20 * (i + 1) / n, f"Đang tạo giọng đọc câu {i + 1}/{n}…", 3)
         s.path = tts.synth(s.text, work / f"voice_{i}.mp3", voice)
         s.dur = len(AudioSegment.from_file(s.path)) / 1000
 
@@ -131,7 +132,9 @@ def _render_segments(src: str, info: dict, plan: Plan, work: Path, report) -> Pa
     _snap(plan, segs)
     lst = []
     for i, (a, b) in enumerate(segs):
-        report(f"Đang dựng đoạn {i + 1}/{len(segs)}…")
+        lo, hi = 0.22 + 0.43 * i / len(segs), 0.22 + 0.43 * (i + 1) / len(segs)
+        msg = f"Đang dựng đoạn {i + 1}/{len(segs)} (zoom, dừng hình)…"
+        report(lo, None, msg)
         mid = (a + b) / 2
         zoom = any(za <= mid < zb for za, zb in plan.zooms)
         lead = plan.freezes.get(0.0, 0.0) if i == 0 else 0.0
@@ -160,7 +163,7 @@ def _render_segments(src: str, info: dict, plan: Plan, work: Path, report) -> Pa
             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16",
             "-c:a", "pcm_s16le", str(out),
         ]
-        run_ffmpeg(args)
+        run_ffmpeg(args, duration=seg_len, on_progress=lambda f, lo=lo, hi=hi, msg=msg: report(lo + (hi - lo) * f, None, msg))
         lst.append(f"file '{out.name}'")
     (work / "list.txt").write_text("\n".join(lst), encoding="utf-8")
     joined = work / "joined.mkv"
@@ -169,7 +172,8 @@ def _render_segments(src: str, info: dict, plan: Plan, work: Path, report) -> Pa
 
 
 # ------------------------------------------------------------------ bước 4
-def _final(joined: Path, voice_wav: Path, ass: Path, work: Path, out: str, layout: str, total: float) -> None:
+def _final(joined: Path, voice_wav: Path, ass: Path, work: Path, out: str, layout: str, total: float,
+           report) -> None:
     W, H = SIZES[layout]
     box_h = int(H * 0.80) // 2 * 2 if layout == "9:16" else H
     fc = (
@@ -193,6 +197,8 @@ def _final(joined: Path, voice_wav: Path, ass: Path, work: Path, out: str, layou
             str(Path(out).resolve()),
         ],
         cwd=str(work),
+        duration=total,
+        on_progress=lambda f: report(0.72 + 0.28 * f, None, f"Đang xuất video .mp4 {int(f * 100)}%"),
     )
 
 
@@ -204,10 +210,11 @@ def render(
     out_path: str,
     voice: str = tts.DEFAULT_VOICE,
     author: str = "",
-    progress: Callable[[str], None] | None = None,
+    report: Callable[..., None] | None = None,
 ) -> str:
     """Tạo video reaction. Trả về đường dẫn file .mp4."""
-    report = progress or (lambda msg: None)
+    """report(a, b, chữ, est): tiến độ 0–1, xem progress.py."""
+    report = report or (lambda *a, **k: None)
     info = probe(video_path)
     duration = min(info["duration"], config.MAX_SECONDS)
     layout = script.get("layout") if script.get("layout") in SIZES else "9:16"
@@ -236,6 +243,7 @@ def render(
             shutil.copy(f, work / "fonts" / f.name)
 
         _synth_all(speeches, voice, work, report)
+        report(0.20, None, "Đang canh giọng đọc khớp thời gian…")
         _fit_speeches(speeches, plan, voice, work)
         joined = _render_segments(video_path, info, plan, work, report)
         # sau khi gộp đoạn, mốc dừng hình có thể dời chút → tính lại thời điểm nói
@@ -243,11 +251,11 @@ def render(
             s.out_t = plan.out_time(s.t)
         total = plan.total
 
-        report("Đang ghép giọng AI…")
+        report(0.67, None, "Đang ghép giọng AI đúng giây + nhỏ tiếng video gốc…")
         voice_wav = work / "voice.wav"
         _voice_track(speeches, total, voice_wav)
 
-        report("Đang gắn phụ đề và hiệu ứng…")
+        report(0.70, None, "Đang tạo phụ đề và chữ meme…")
         subs = subtitles.cues_for_video(analysis, plan.out_time)
         voice_lines = []
         for i, s in enumerate(speeches):
@@ -266,9 +274,10 @@ def render(
             encoding="utf-8",
         )
 
-        report("Đang xuất video…")
+        report(0.72, None, "Đang xuất video .mp4…")
         Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-        _final(joined, voice_wav, ass, work, out_path, layout, total)
+        _final(joined, voice_wav, ass, work, out_path, layout, total, report)
+        report(1.0, None, "Xong!")
         return out_path
     finally:
         shutil.rmtree(work, ignore_errors=True)

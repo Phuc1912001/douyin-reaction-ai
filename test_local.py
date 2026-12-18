@@ -25,6 +25,7 @@ import config
 import downloader
 import reactor
 import subtitles
+from progress import console_report
 from prompts import STYLES
 
 
@@ -46,7 +47,7 @@ def main() -> int:
             out_base = Path(src).with_suffix("")
         else:
             print("Đang tải video từ Douyin…")
-            vf = downloader.download(src)
+            vf = downloader.download(src, report=console_report)
             out_base = config.OUTPUT_DIR / vf.video_id
     except downloader.DownloadError as e:
         print(f"LỖI: {e}")
@@ -60,7 +61,8 @@ def main() -> int:
             print("(lấy bản phân tích từ cache)")
         else:
             print("AI đang xem video…")
-            analysis = analyzer.analyze(vf.path, vf.video_id, fps=a.fps, media_res=a.res, duration=vf.duration)
+            analysis = analyzer.analyze(vf.path, vf.video_id, fps=a.fps, media_res=a.res, duration=vf.duration,
+                                        report=console_report)
             cache.save_analysis(vf.video_id, analysis)
 
         print("\n=== PHÂN TÍCH ===")
@@ -89,7 +91,7 @@ def main() -> int:
             script["layout"] = a.layout
             print(json.dumps(script, ensure_ascii=False, indent=2))
             out = config.OUTPUT_DIR / f"{vf.video_id}_{a.layout.replace(':', 'x')}.mp4"
-            editor.render(vf.path, script, analysis, str(out), author=vf.author, progress=print)
+            editor.render(vf.path, script, analysis, str(out), author=vf.author, report=console_report)
             print(f"\nVideo reaction: {out}")
 
         print("\n=== TOKEN ===")

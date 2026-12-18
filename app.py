@@ -14,6 +14,7 @@ import downloader
 import limits
 import reactor
 import subtitles
+from progress import Tracker
 from prompts import STYLES
 
 st.set_page_config(page_title="Douyin Reaction AI", page_icon="🎬", layout="wide")
@@ -51,12 +52,12 @@ def load_cached(video_id: str) -> bool:
     return True
 
 
-def process(vf: downloader.VideoFile, status) -> None:
+def analyze_and_save(vf: downloader.VideoFile, tr: Tracker, step: int, lo: float, hi: float) -> None:
     """Video mới: AI xem → lưu cache. Đếm 1 lượt."""
     cache.save_video(vf.video_id, vf.source_url, vf.author, vf.title, vf.duration)
-    status.update(label="AI đang xem video… (10–30 giây)")
     try:
-        analysis = analyzer.analyze(vf.path, vf.video_id, duration=vf.duration)
+        analysis = tr.run(step, lo, hi, analyzer.analyze, vf.path, vf.video_id, duration=vf.duration)
+        tr.mark(step + 1, "run", hi)
         cache.save_analysis(vf.video_id, analysis)
         limits.consume()
         video_bytes = Path(vf.path).read_bytes()
@@ -68,47 +69,49 @@ def process(vf: downloader.VideoFile, status) -> None:
         "meta": cache.get_video(vf.video_id),
         "video": video_bytes,
     }
+    tr.done("Xong! AI đang viết lời bình 👇")
+
+
+def out_of_quota(tr: Tracker) -> None:
+    tr.fail("Hết lượt hôm nay")
+    st.warning(limits.LIMIT_MESSAGE.format(n=config.DAILY_LIMIT))
 
 
 def run_from_link(text: str) -> None:
     S.error = None
+    tr = Tracker("Đang xử lý video", ["Kiểm tra link", "Tải video từ Douyin", "AI xem video và dịch lời thoại",
+                                      "Lưu kết quả"])
     try:
-        with st.status("Đang kiểm tra link…", expanded=False) as status:
-            video_id, _url = downloader.video_key(text)
-            if load_cached(video_id):
-                status.update(label="Đã có sẵn kết quả ⚡", state="complete")
-                return
-            if not limits.can_use():
-                status.update(label="Hết lượt hôm nay", state="error")
-                st.warning(limits.LIMIT_MESSAGE.format(n=config.DAILY_LIMIT))
-                return
-            status.update(label="Đang tải video từ Douyin…")
-            vf = downloader.download(text)
-            process(vf, status)
-            status.update(label="Xong! AI đang bình luận 👇", state="complete")
+        video_id, _url = tr.run(0, 0, 5, lambda report: downloader.video_key(text))
+        if load_cached(video_id):
+            tr.done("Đã có sẵn kết quả ⚡")
+            return
+        if not limits.can_use():
+            return out_of_quota(tr)
+        vf = tr.run(1, 5, 40, downloader.download, text)
+        analyze_and_save(vf, tr, 2, 40, 97)
     except Exception as e:  # noqa: BLE001
+        tr.fail("Có lỗi, xem thông báo bên dưới")
         show_error(e)
 
 
 def run_from_upload(file) -> None:
     S.error = None
+    tr = Tracker("Đang xử lý file", ["Đọc và chuẩn bị video", "AI xem video và dịch lời thoại", "Lưu kết quả"])
     try:
-        with st.status("Đang đọc file…", expanded=False) as status:
-            vf = downloader.from_upload(file.getvalue(), file.name)
-            if load_cached(vf.video_id):
-                S.current["video"] = Path(vf.path).read_bytes()
-                downloader.cleanup(vf.path)
-                status.update(label="Đã có sẵn kết quả ⚡", state="complete")
-                return
-            if not limits.can_use():
-                downloader.cleanup(vf.path)
-                status.update(label="Hết lượt hôm nay", state="error")
-                st.warning(limits.LIMIT_MESSAGE.format(n=config.DAILY_LIMIT))
-                return
-            vf.title = Path(file.name).stem
-            process(vf, status)
-            status.update(label="Xong! AI đang bình luận 👇", state="complete")
+        vf = tr.run(0, 0, 25, downloader.from_upload, file.getvalue(), file.name)
+        if load_cached(vf.video_id):
+            S.current["video"] = Path(vf.path).read_bytes()
+            downloader.cleanup(vf.path)
+            tr.done("Đã có sẵn kết quả ⚡")
+            return
+        if not limits.can_use():
+            downloader.cleanup(vf.path)
+            return out_of_quota(tr)
+        vf.title = Path(file.name).stem
+        analyze_and_save(vf, tr, 1, 25, 97)
     except Exception as e:  # noqa: BLE001
+        tr.fail("Có lỗi, xem thông báo bên dưới")
         show_error(e)
 
 
@@ -230,13 +233,15 @@ with right:
 with left:
     if cur.get("video") is None and meta.get("source_url"):
         # link đã cache: kết quả chữ đã hiện, giờ mới tải video để xem (không tốn AI)
-        with st.spinner("Đang tải video để xem kèm phụ đề…"):
-            try:
-                vf = downloader.download(meta["source_url"])
-                cur["video"] = Path(vf.path).read_bytes()
-                downloader.cleanup(vf.path)
-            except Exception:  # noqa: BLE001
-                cur["video"] = b""
+        tr = Tracker("Đang tải video để xem kèm phụ đề", ["Tải video (không tốn lượt AI)"])
+        try:
+            vf = tr.run(0, 0, 100, downloader.download, meta["source_url"])
+            cur["video"] = Path(vf.path).read_bytes()
+            downloader.cleanup(vf.path)
+            tr.done("Đã tải video")
+        except Exception:  # noqa: BLE001
+            tr.fail("Không tải được video để xem")
+            cur["video"] = b""
     if cur.get("video"):
         st.video(cur["video"], subtitles={"Tiếng Việt": vtt.encode("utf-8")})
         st.caption("Bật phụ đề **Tiếng Việt** bằng nút CC trên trình phát.")
@@ -258,16 +263,18 @@ with left:
                                           disabled=not limits.can_use()):
             src = config.TMP_DIR / f"{vid}_hi_{int(time.time())}.mp4"
             src.write_bytes(cur["video"])
+            tr = Tracker("Đang phân tích lại ở độ nét cao", ["AI xem lại video (độ nét cao, 2 khung hình/giây)"])
             try:
-                with st.spinner("AI đang xem lại kỹ hơn…"):
-                    new = analyzer.analyze(str(src), vid, fps=2, media_res="HIGH",
-                                           duration=meta.get("duration") or analysis.get("thoi_luong"))
+                new = tr.run(0, 0, 100, analyzer.analyze, str(src), vid, fps=2, media_res="HIGH",
+                             duration=meta.get("duration") or analysis.get("thoi_luong"))
+                tr.done()
                 cache.save_analysis(vid, new)
                 cache.clear_derived(vid)
                 limits.consume()
                 cur["analysis"] = new
                 st.rerun()
             except (ai.QuotaError, ai.AIError) as e:
+                tr.fail("Có lỗi")
                 show_error(e)
             finally:
                 downloader.cleanup(str(src))
@@ -289,56 +296,86 @@ voice_label = v2.selectbox("Giọng đọc", list(tts.VOICES))
 preview = v3.toggle("Xem trước kịch bản", value=False, help="Tắt để chạy tự động 100%")
 
 
-def get_script(force: bool = False) -> dict | None:
+RENDER_STEPS = ["Tạo giọng đọc tiếng Việt", "Dựng video: zoom, dừng hình", "Ghép giọng AI + phụ đề + chữ meme",
+                "Xuất file .mp4"]
+RENDER_PHASES = [0.0, 0.22, 0.67, 0.72]  # tiến độ (0–1) mà editor.render bắt đầu mỗi bước trên
+
+
+def script_job(an: dict, video_id: str, duration: float, force: bool = False):
+    """Hàm chạy trong Tracker: lấy kịch bản từ cache hoặc nhờ AI viết."""
     import script_writer
 
-    sc = None if force else cache.get_script(vid, S.style)
-    if sc is None:
-        duration = float(meta.get("duration") or analysis.get("thoi_luong") or config.MAX_SECONDS)
-        with st.spinner("AI đang viết kịch bản edit…"):
-            try:
-                sc = script_writer.write_script(analysis, S.style, duration, layout, vid)
-            except (ai.QuotaError, ai.AIError) as e:
-                show_error(e)
-                return None
-    sc = dict(sc)
-    sc["layout"] = layout
-    return sc
+    style, lay = S.style, layout  # luồng phụ không đọc được session_state → lấy trước
+
+    def job(report):
+        sc = None if force else cache.get_script(video_id, style)
+        if sc is None:
+            report(0.0, 1.0, "AI đang chọn điểm hài và viết lời bình…", 10)
+            sc = script_writer.write_script(an, style, duration, lay, video_id)
+        return {**sc, "layout": lay}
+
+    return job
 
 
-def do_render(sc: dict) -> None:
+def render_job(src: str, sc: dict, an: dict, out: Path, author: str):
     import editor
 
-    if not cur.get("video"):
-        st.error("Chưa có file video để edit. Tải file .mp4 lên ở ô phía trên rồi thử lại.")
-        return
-    src = config.TMP_DIR / f"{vid}_src_{int(time.time())}.mp4"
-    src.write_bytes(cur["video"])
-    out = config.OUTPUT_DIR / f"{vid}_{S.style}_{layout.replace(':', 'x')}.mp4".replace(" ", "_")
+    voice = tts.VOICES[voice_label]
+
+    def job(report):
+        return editor.render(src, sc, an, str(out), voice=voice, author=author, report=report)
+
+    return job
+
+
+def video_duration() -> float:
+    return float(meta.get("duration") or analysis.get("thoi_luong") or config.MAX_SECONDS)
+
+
+def make_video(sc: dict | None, force_script: bool = False, only_script: bool = False) -> dict | None:
+    """Kịch bản (nếu chưa có) → dựng video, hiện % và từng bước."""
+    steps = ([] if sc else ["AI viết kịch bản edit"]) + ([] if only_script else RENDER_STEPS)
+    tr = Tracker("Đang viết kịch bản" if only_script else "Đang tạo video reaction", steps)
+    src = None
     try:
-        with st.status("Đang dựng video…", expanded=True) as status:
-            editor.render(str(src), sc, analysis, str(out), voice=tts.VOICES[voice_label],
-                          author=meta.get("author") or "", progress=lambda m: status.update(label=m))
-            status.update(label="Xong video! 🎉", state="complete", expanded=False)
+        first = 0
+        if sc is None:
+            sc = tr.run(0, 0, 100 if only_script else 12, script_job(analysis, vid, video_duration(), force_script))
+            first = 1
+        if only_script:
+            tr.done("Kịch bản xong — sửa bên dưới rồi bấm Render")
+            return sc
+        if not cur.get("video"):
+            tr.fail("Chưa có file video")
+            st.error("Chưa có file video để edit. Tải file .mp4 lên ở ô phía trên rồi thử lại.")
+            return sc
+        src = config.TMP_DIR / f"{vid}_src_{int(time.time())}.mp4"
+        src.write_bytes(cur["video"])
+        out = config.OUTPUT_DIR / f"{vid}_{S.style}_{layout.replace(':', 'x')}.mp4".replace(" ", "_")
+        tr.run(first, 12 if first else 0, 100, render_job(str(src), sc, analysis, out, meta.get("author") or ""),
+               phases=[(first + k, ph) for k, ph in enumerate(RENDER_PHASES)])
+        tr.done("Xong video! 🎉")
         S.rendered = str(out)
+    except (ai.QuotaError, ai.AIError) as e:
+        tr.fail("Có lỗi")
+        show_error(e)
     except Exception as e:  # noqa: BLE001
+        tr.fail("Dựng video lỗi")
         st.error(f"Dựng video lỗi: {e}")
     finally:
-        downloader.cleanup(str(src))
+        if src:
+            downloader.cleanup(str(src))
+    return sc
 
 
 b1, b2 = st.columns([1, 1])
 if b1.button("🎬 Tạo video", type="primary", width="stretch"):
-    sc = get_script()
-    if sc:
-        if preview:
-            S.draft = sc
-        else:
-            do_render(sc)
+    if preview:
+        S.draft = make_video(None, only_script=True)
+    else:
+        make_video(None)
 if b2.button("✍️ Viết lại kịch bản", width="stretch"):
-    sc = get_script(force=True)
-    if sc:
-        S.draft = sc
+    S.draft = make_video(None, force_script=True, only_script=True)
 
 if preview and S.get("draft") and S.draft.get("su_kien") is not None:
     st.markdown("**Kịch bản** — sửa câu nói, mốc giây, chữ meme rồi bấm Render.")
@@ -361,10 +398,9 @@ if preview and S.get("draft") and S.draft.get("su_kien") is not None:
     if st.button("▶️ Render với kịch bản này", type="primary"):
         import script_writer
 
-        duration = float(meta.get("duration") or analysis.get("thoi_luong") or config.MAX_SECONDS)
-        final = script_writer.validate({**S.draft, "su_kien": list(edited)}, duration, layout)
+        final = script_writer.validate({**S.draft, "su_kien": list(edited)}, video_duration(), layout)
         cache.save_script(vid, S.style, final)
-        do_render(final)
+        make_video(final)
 
 if S.get("rendered") and Path(S.rendered).exists() and Path(S.rendered).name.startswith(vid):
     st.video(S.rendered)
@@ -376,41 +412,41 @@ if S.get("rendered") and Path(S.rendered).exists() and Path(S.rendered).name.sta
 with st.expander("📦 Chạy lô — dán nhiều link, máy tự edit lần lượt"):
     batch = st.text_area("Mỗi dòng một link Douyin", height=120)
     if st.button("Chạy lô", disabled=not batch.strip()):
-        import editor
-        import script_writer
-
         lines = [x for x in batch.splitlines() if x.strip()]
+        overall = st.progress(0, text=f"Cả lô: 0/{len(lines)} video")
         for i, line in enumerate(lines, 1):
             box = st.container(border=True)
             box.markdown(f"**{i}/{len(lines)}** · `{line.strip()[:80]}`")
+            tr = Tracker(f"Video {i}/{len(lines)}",
+                         ["Tải video từ Douyin", "AI xem video", "AI viết kịch bản edit", *RENDER_STEPS], box)
             vf = None
             try:
-                with box.status("Đang xử lý…") as status:
-                    vf = downloader.download(line)
-                    cache.save_video(vf.video_id, vf.source_url, vf.author, vf.title, vf.duration)
-                    an = cache.get_analysis(vf.video_id)
-                    if an is None:
-                        if not limits.can_use():
-                            raise ai.AIError(limits.LIMIT_MESSAGE.format(n=config.DAILY_LIMIT))
-                        status.update(label="AI đang xem video…")
-                        an = analyzer.analyze(vf.path, vf.video_id, duration=vf.duration)
-                        cache.save_analysis(vf.video_id, an)
-                        limits.consume()
-                    status.update(label="AI đang viết kịch bản…")
-                    sc = cache.get_script(vf.video_id, S.style) or script_writer.write_script(
-                        an, S.style, vf.duration, layout, vf.video_id)
-                    sc = {**sc, "layout": layout}
-                    out = config.OUTPUT_DIR / f"{vf.video_id}_{layout.replace(':', 'x')}.mp4"
-                    editor.render(vf.path, sc, an, str(out), voice=tts.VOICES[voice_label],
-                                  author=vf.author, progress=lambda m: status.update(label=m))
-                    status.update(label="Xong 🎉", state="complete")
+                vf = tr.run(0, 0, 15, downloader.download, line)
+                cache.save_video(vf.video_id, vf.source_url, vf.author, vf.title, vf.duration)
+                an = cache.get_analysis(vf.video_id)
+                if an is None:
+                    if not limits.can_use():
+                        raise ai.AIError(limits.LIMIT_MESSAGE.format(n=config.DAILY_LIMIT))
+                    an = tr.run(1, 15, 45, analyzer.analyze, vf.path, vf.video_id, duration=vf.duration)
+                    cache.save_analysis(vf.video_id, an)
+                    limits.consume()
+                else:
+                    tr.mark(1, "skip", 45)  # đã có trong cache
+                sc = tr.run(2, 45, 52, script_job(an, vf.video_id, vf.duration))
+                out = config.OUTPUT_DIR / f"{vf.video_id}_{layout.replace(':', 'x')}.mp4"
+                tr.run(3, 52, 100, render_job(vf.path, sc, an, out, vf.author),
+                       phases=[(3 + k, ph) for k, ph in enumerate(RENDER_PHASES)])
+                tr.done("Xong 🎉")
                 box.video(str(out))
                 box.download_button("⬇️ Tải", out.read_bytes(), out.name, mime="video/mp4", key=f"dl_{i}")
             except ai.QuotaError as e:
+                tr.fail("Hết lượt AI")
                 box.warning(str(e))
                 break  # hết quota thì dừng cả lô
             except Exception as e:  # noqa: BLE001
+                tr.fail("Có lỗi")
                 box.error(str(e))
             finally:
                 if vf:
                     downloader.cleanup(vf.path)
+                overall.progress(int(i / len(lines) * 100), text=f"Cả lô: {i}/{len(lines)} video")
