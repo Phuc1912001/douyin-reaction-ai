@@ -216,7 +216,7 @@ def render(
     """report(a, b, chữ, est): tiến độ 0–1, xem progress.py."""
     report = report or (lambda *a, **k: None)
     info = probe(video_path)
-    duration = min(info["duration"], config.MAX_SECONDS)
+    duration = config.limit_duration(info["duration"])
     layout = script.get("layout") if script.get("layout") in SIZES else "9:16"
     W, H = SIZES[layout]
     plan = Plan(duration=round(duration, 2))

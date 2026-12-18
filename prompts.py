@@ -66,6 +66,7 @@ COMMON_RULES = """Luật chung:
 - Khi gặp chi tiết văn hóa Trung Quốc, giải thích bằng cách so sánh với cách nói, thói quen của người Việt.
 - CHỈ dựa vào bản phân tích bên dưới. Không thêm nhân vật, lời thoại hay chi tiết không có trong đó.
 - Chỗ bản phân tích ghi [không rõ] thì không được tự điền nội dung.
+- KHÔNG nhắc số giây hay mốc thời gian (không viết "giây 0.0", "ở giây 4.5"); kể tự nhiên như đang xem cùng khán giả.
 - Viết tiếng Việt, khoảng 120-200 chữ, chia 3-6 đoạn ngắn, có thể dùng emoji vừa phải.
 """
 
@@ -109,6 +110,7 @@ Bản phân tích video (JSON):
 # ---------------------------------------------------------------- Giai đoạn 5
 def script_prompt(analysis: dict, style: str, duration: float, layout: str) -> str:
     persona = STYLES.get(style, next(iter(STYLES.values())))
+    n_max = max(6, int(duration / 10))
     return f"""{persona}
 
 Nhiệm vụ: viết KỊCH BẢN EDIT cho video reaction tự động từ video Douyin dài {duration:.1f} giây,
@@ -116,7 +118,7 @@ và kèm luôn lời reaction dạng chữ.
 
 {COMMON_RULES}
 Luật kịch bản:
-- Chọn 3-6 điểm hài. Mỗi sự kiện "noi" tối đa 2 câu ngắn, mỗi câu tối đa 20 chữ.
+- Chọn 3-{n_max} điểm hài, rải đều từ đầu đến cuối video. Mỗi sự kiện "noi" tối đa 2 câu ngắn, mỗi câu tối đa 20 chữ.
 - Chỉ dùng mốc thời gian có trong bản phân tích, trong khoảng 0 đến {duration:.1f}.
 - Câu "noi" đầu tiên ở giây 0, giới thiệu video là gì.
 - Các loại sự kiện: "noi" (AI đọc câu "cau"), "zoom" (phóng to, "keo_dai" giây),

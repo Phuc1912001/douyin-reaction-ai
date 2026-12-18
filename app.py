@@ -285,7 +285,8 @@ st.divider()
 st.subheader("🎞️ Tạo video reaction tự động")
 st.caption(
     "AI viết kịch bản → giọng đọc tiếng Việt → ghép đúng giây, phụ đề, chữ meme, zoom, dừng hình. "
-    f"Tối đa {config.MAX_SECONDS} giây, xuất 720p. Nên chạy trên máy tính của bạn (server miễn phí render chậm)."
+    "Video ra dài bằng video gốc (cộng vài giây dừng hình), 720p. "
+    "Video dài render lâu hơn — nên chạy trên máy tính của bạn (server miễn phí render chậm)."
 )
 
 import tts  # noqa: E402  (chỉ cần khi tạo video)
@@ -329,7 +330,7 @@ def render_job(src: str, sc: dict, an: dict, out: Path, author: str):
 
 
 def video_duration() -> float:
-    return float(meta.get("duration") or analysis.get("thoi_luong") or config.MAX_SECONDS)
+    return float(meta.get("duration") or analysis.get("thoi_luong") or 60)
 
 
 def make_video(sc: dict | None, force_script: bool = False, only_script: bool = False) -> dict | None:

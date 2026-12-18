@@ -10,8 +10,11 @@ import config
 from prompts import script_prompt
 
 LOAI = {"noi", "zoom", "chu_to", "dung_hinh"}
-MAX_NOI = 6
-MAX_EFFECTS = 8
+
+
+def max_counts(duration: float) -> tuple[int, int]:
+    """Số câu nói / hiệu ứng tối đa: 6 và 8 cho video ngắn, tăng thêm theo độ dài (~1 câu mỗi 10 giây)."""
+    return max(6, int(duration / 10)), max(8, int(duration / 7))
 
 
 def _clean(e: dict) -> dict:
@@ -28,6 +31,7 @@ def validate(script: dict, duration: float, layout: str = "9:16") -> dict:
         "su_kien": [],
     }
     n_noi = n_fx = 0
+    MAX_NOI, MAX_EFFECTS = max_counts(duration)
     for e in sorted(
         (_clean(e) for e in script.get("su_kien") or [] if isinstance(e, dict)),
         key=lambda e: float(e.get("giay") or 0),
@@ -68,7 +72,7 @@ def validate(script: dict, duration: float, layout: str = "9:16") -> dict:
 
 def write_script(analysis: dict, style: str, duration: float, layout: str = "9:16",
                  video_id: str = "") -> dict:
-    duration = min(duration, config.MAX_SECONDS)
+    duration = config.limit_duration(duration)
     resp = ai.generate(
         config.MODEL_TEXT,
         script_prompt(analysis, style, duration, layout),

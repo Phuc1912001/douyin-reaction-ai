@@ -31,7 +31,7 @@ python test_local.py video.mp4 --res HIGH --fps 2 # chữ nhỏ / cắt cảnh n
 | File | Việc |
 | --- | --- |
 | `app.py` | Giao diện Streamlit, nối các phần |
-| `downloader.py` | Link Douyin → .mp4 (cắt ≤ 60s, nén 720p); file tải lên |
+| `downloader.py` | Link Douyin → .mp4 (nén 720p nếu nặng); file tải lên |
 | `analyzer.py` | Bước 1: Gemini xem video → JSON phân tích |
 | `reactor.py` | Bước 2: JSON → lời reaction (stream) |
 | `subtitles.py` | Phụ đề .vtt / .srt / .ass |
@@ -45,7 +45,7 @@ python test_local.py video.mp4 --res HIGH --fps 2 # chữ nhỏ / cắt cảnh n
 
 Xem `.streamlit/secrets.toml.example`. Đổi model/độ phân giải/hạn mức ở đó, không cần sửa code:
 `MODEL_ANALYZE`, `MODEL_TEXT`, `MEDIA_RES` (mặc định LOW để tiết kiệm token), `FPS`, `THINKING_BUDGET`,
-`MAX_SECONDS`, `DAILY_LIMIT`, `DOUYIN_API_URL` (máy chủ Douyin_TikTok_Download_API nếu tự chạy).
+`MAX_SECONDS` (0 = không cắt), `MAX_DOWNLOAD_MB` (0 = không giới hạn), `DAILY_LIMIT`, `DOUYIN_API_URL` (máy chủ Douyin_TikTok_Download_API nếu tự chạy).
 
 ## Deploy lên Streamlit Community Cloud
 

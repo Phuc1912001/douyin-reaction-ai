@@ -72,7 +72,9 @@ def _translate(e: errors.APIError) -> Exception:
 
 
 def _is_thinking_error(e: errors.APIError) -> bool:
-    return getattr(e, "code", None) == 400 and "thinking" in str(e).lower()
+    # Một số model (vd. flash-lite) không cho chỉnh thinking và chỉ trả lỗi 400 chung chung
+    # → mọi lỗi 400 khi có thinking_config đều thử lại một lần không kèm thinking_config.
+    return getattr(e, "code", None) == 400
 
 
 def generate(model: str, contents, cfg: types.GenerateContentConfig):
@@ -90,14 +92,31 @@ def generate(model: str, contents, cfg: types.GenerateContentConfig):
 
 
 def generate_stream(model: str, contents, cfg: types.GenerateContentConfig):
-    """Trả về iterator các chunk. Chunk cuối có usage_metadata."""
+    """Trả về iterator các chunk (chunk cuối có usage_metadata).
+
+    Lỗi của API stream chỉ lộ ra khi đọc chunk đầu tiên, nên đọc thử chunk đầu ở đây
+    để còn kịp thử lại không kèm thinking_config.
+    """
+    def start(c):
+        it = iter(client().models.generate_content_stream(model=model, contents=contents, config=c))
+        first = next(it, None)
+        return ([first] if first is not None else []), it
+
     try:
-        return iter(client().models.generate_content_stream(model=model, contents=contents, config=cfg))
+        head, it = start(cfg)
     except errors.APIError as e:
-        if _is_thinking_error(e) and cfg.thinking_config is not None:
-            cfg = cfg.model_copy(update={"thinking_config": None})
-            return iter(client().models.generate_content_stream(model=model, contents=contents, config=cfg))
-        raise _translate(e) from e
+        if not (_is_thinking_error(e) and cfg.thinking_config is not None):
+            raise _translate(e) from e
+        try:
+            head, it = start(cfg.model_copy(update={"thinking_config": None}))
+        except errors.APIError as e2:
+            raise _translate(e2) from e2
+
+    def gen():
+        yield from head
+        yield from it
+
+    return gen()
 
 
 def wrap_stream_errors(it):

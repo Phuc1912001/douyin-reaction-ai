@@ -115,7 +115,7 @@ def analyze(path: str, video_id: str = "", fps: float | None = None, media_res: 
                 ),
                 ANALYZE_PROMPT,
             ],
-            ai.make_config(json_mode=True, max_tokens=8192, media_res=media_res or config.MEDIA_RES,
+            ai.make_config(json_mode=True, max_tokens=min(65536, 8192 + int((duration or 60) * 60)), media_res=media_res or config.MEDIA_RES,
                            temperature=0.3),
         )
     finally:

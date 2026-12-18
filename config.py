@@ -32,12 +32,17 @@ def get(name: str, default=None):
 
 
 GEMINI_API_KEY = _secret("GEMINI_API_KEY")
-MODEL_ANALYZE = _secret("MODEL_ANALYZE", "gemini-2.5-flash")
-MODEL_TEXT = _secret("MODEL_TEXT", "gemini-2.5-flash-lite")
+MODEL_ANALYZE = _secret("MODEL_ANALYZE", "gemini-3.5-flash")
+MODEL_TEXT = _secret("MODEL_TEXT", "gemini-3.5-flash-lite")
 MEDIA_RES = str(_secret("MEDIA_RES", "LOW")).upper()
 FPS = float(_secret("FPS", 1))
 THINKING_BUDGET = int(_secret("THINKING_BUDGET", 0))
-MAX_SECONDS = int(_secret("MAX_SECONDS", 60))
+MAX_SECONDS = int(_secret("MAX_SECONDS", 0))  # 0 = không cắt, video vào dài bao nhiêu ra bấy nhiêu
+
+
+def limit_duration(sec: float) -> float:
+    """Độ dài sẽ dùng: cắt theo MAX_SECONDS nếu có đặt, không thì giữ nguyên."""
+    return min(sec, MAX_SECONDS) if MAX_SECONDS > 0 else sec
 MAX_DOWNLOAD_MB = int(_secret("MAX_DOWNLOAD_MB", 0))  # 0 = không giới hạn dung lượng
 DAILY_LIMIT = int(_secret("DAILY_LIMIT", 5))
 DOUYIN_API_URL = (_secret("DOUYIN_API_URL", "") or "").rstrip("/")

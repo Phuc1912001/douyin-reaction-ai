@@ -218,7 +218,7 @@ def video_key(text: str) -> tuple[str, str]:
 
 
 def download(text: str, dest_dir: Path | None = None, report=_noop) -> VideoFile:
-    """Dán link/text chia sẻ → VideoFile (đã cắt ≤ MAX_SECONDS và nén nếu cần).
+    """Dán link/text chia sẻ → VideoFile (nén nếu cần; cắt nếu có đặt MAX_SECONDS).
 
     report(a, b, chữ, est) nhận tiến độ 0–1: 0–5% đọc link, 5–75% tải, 75–100% cắt/nén.
     """
@@ -312,11 +312,11 @@ def run_ffmpeg(args: list[str], cwd: str | None = None, timeout: int = 900,
 
 
 def prepare(path: str, video_id: str, report=_noop) -> VideoFile:
-    """Cắt video còn tối đa MAX_SECONDS giây; nén về 720p nếu file nặng hoặc phải cắt."""
+    """Nén về 720p nếu file nặng; chỉ cắt khi có đặt MAX_SECONDS trong Secrets."""
     info = probe(path)
     dur = info["duration"]
     size_mb = Path(path).stat().st_size / 1024 / 1024
-    too_long = dur > config.MAX_SECONDS + 0.5
+    too_long = config.MAX_SECONDS > 0 and dur > config.MAX_SECONDS + 0.5
     too_big = size_mb > 20 or max(info["width"], info["height"]) > 1280
     if too_long or too_big:
         out = str(Path(path).with_name(Path(path).stem + "_prep.mp4"))
@@ -328,7 +328,7 @@ def prepare(path: str, video_id: str, report=_noop) -> VideoFile:
                  "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
         label = "Đang cắt và nén video" if too_long else "Đang nén video"
         report(0.1, 0.1, label + "…")
-        run_ffmpeg(args, duration=min(dur, config.MAX_SECONDS),
+        run_ffmpeg(args, duration=config.limit_duration(dur),
                    on_progress=lambda f: report(0.1 + 0.9 * f, None, f"{label} {int(f * 100)}%"))
         Path(path).unlink(missing_ok=True)
         path = out
