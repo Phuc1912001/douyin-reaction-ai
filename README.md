@@ -40,7 +40,8 @@ python test_local.py video.mp4 --res HIGH --fps 2 # chữ nhỏ / cắt cảnh n
 | `limits.py` | 5 video mới / người / ngày |
 | `ai.py`, `config.py` | Gemini client, lỗi 429 thân thiện, đọc Secrets |
 | `script_writer.py`, `tts.py`, `editor.py` | Giai đoạn 5: kịch bản edit → giọng đọc → video .mp4 |
-| `pages/1_Tai_video.py` | Trang 📥 Tải video: 1 hoặc nhiều link → video gốc không logo, không nén → tải từng file hoặc .zip |
+| `pages/1_Tai_video.py` | Trang 📥 Tải video: 1 hoặc nhiều link → video gốc không logo, không nén + tiêu đề dịch tiếng Việt (+ phụ đề .srt nếu bật) → tải từng file hoặc .zip |
+| `translator.py` | Dịch tiêu đề Douyin sang tiếng Việt; AI xem bản sao video để làm phụ đề .srt |
 
 ## Cấu hình (Secrets)
 
