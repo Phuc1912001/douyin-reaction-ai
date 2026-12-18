@@ -31,7 +31,7 @@ def _seconds(v) -> float:
 
 def normalize(data: dict, duration: float | None = None) -> dict:
     """Ép mốc thời gian về số giây, sắp xếp, cắt trong độ dài video, điền khóa thiếu."""
-    data = dict(data or {})
+    data = dict(data) if isinstance(data, dict) else {}
     data.setdefault("tieu_de", "")
     data.setdefault("tac_gia", "")
     data.setdefault("tom_tat", "")

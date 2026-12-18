@@ -134,9 +134,37 @@ def parse_json(text: str) -> dict:
     if m:
         text = m.group(1).strip()
     try:
-        return json.loads(text)
+        data = json.loads(text)
     except json.JSONDecodeError:
         start, end = text.find("{"), text.rfind("}")
-        if start != -1 and end > start:
-            return json.loads(text[start : end + 1])
+        if start == -1 or end <= start:
+            raise AIError("AI trả về dữ liệu không đúng định dạng JSON, thử lại nhé.")
+        try:
+            data = json.loads(text[start : end + 1])
+        except json.JSONDecodeError:
+            raise AIError("AI trả về dữ liệu không đúng định dạng JSON, thử lại nhé.") from None
+    return _unwrap(data)
+
+
+def _unwrap(data):
+    """Model đôi khi bọc kết quả trong danh sách: [{...}] → {...}."""
+    while isinstance(data, list):
+        dicts = [d for d in data if isinstance(d, dict)]
+        if not dicts:
+            raise AIError("AI trả về dữ liệu không đúng định dạng JSON, thử lại nhé.")
+        data = dicts[0] if len(dicts) == 1 else _merge(dicts)
+    if not isinstance(data, dict):
         raise AIError("AI trả về dữ liệu không đúng định dạng JSON, thử lại nhé.")
+    return data
+
+
+def _merge(dicts: list[dict]) -> dict:
+    """Nhiều khối: nối các danh sách (vd. dien_bien, su_kien), giữ giá trị đầu cho các khóa khác."""
+    out: dict = {}
+    for d in dicts:
+        for k, v in d.items():
+            if isinstance(v, list) and isinstance(out.get(k), list):
+                out[k] = out[k] + v
+            else:
+                out.setdefault(k, v)
+    return out
