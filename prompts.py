@@ -108,17 +108,34 @@ Bản phân tích video (JSON):
 
 
 # ---------------------------------------------------------------- Giai đoạn 5
-def script_prompt(analysis: dict, style: str, duration: float, layout: str) -> str:
+def script_prompt(analysis: dict, style: str, duration: float, layout: str, reaction: str | None = None) -> str:
     persona = STYLES.get(style, next(iter(STYLES.values())))
     n_max = max(6, int(duration / 10))
+    if reaction:
+        n_max = max(n_max, 8)
+        from_reaction = f"""
+LỜI REACTION ĐÃ VIẾT SẴN (người xem đã đọc và muốn video đọc đúng đoạn này):
+<<<
+{reaction.strip()}
+>>>
+Luật bắt buộc khi có lời reaction sẵn:
+- Các câu "noi" PHẢI lấy từ lời reaction trên, theo đúng thứ tự: cắt thành từng câu ngắn, giữ nguyên chữ và giọng văn,
+  chỉ được rút gọn cho vừa nhịp. KHÔNG bịa ý mới, KHÔNG bỏ ý chính nào.
+- Đặt mỗi câu vào đúng giây cảnh đó xảy ra (dựa vào "dien_bien" trong bản phân tích).
+- Bỏ emoji khỏi "cau" (máy đọc không đọc được emoji).
+- "loi_binh" trả về chuỗi rỗng "".
+"""
+        word_limit = 30
+    else:
+        from_reaction, word_limit = "", 20
     return f"""{persona}
 
 Nhiệm vụ: viết KỊCH BẢN EDIT cho video reaction tự động từ video Douyin dài {duration:.1f} giây,
 và kèm luôn lời reaction dạng chữ.
 
-{COMMON_RULES}
+{COMMON_RULES}{from_reaction}
 Luật kịch bản:
-- Chọn 3-{n_max} điểm hài, rải đều từ đầu đến cuối video. Mỗi sự kiện "noi" tối đa 2 câu ngắn, mỗi câu tối đa 20 chữ.
+- Chọn 3-{n_max} điểm hài, rải đều từ đầu đến cuối video. Mỗi sự kiện "noi" tối đa 2 câu ngắn, mỗi câu tối đa {word_limit} chữ.
 - Chỉ dùng mốc thời gian có trong bản phân tích, trong khoảng 0 đến {duration:.1f}.
 - Câu "noi" đầu tiên ở giây 0, giới thiệu video là gì.
 - Các loại sự kiện: "noi" (AI đọc câu "cau"), "zoom" (phóng to, "keo_dai" giây),

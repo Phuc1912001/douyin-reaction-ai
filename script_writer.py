@@ -4,12 +4,25 @@ Một lần gọi AI trả về cả kịch bản lẫn lời reaction dạng ch
 """
 from __future__ import annotations
 
+import hashlib
+import re
+
 import ai
 import cache
 import config
 from prompts import script_prompt
 
 LOAI = {"noi", "zoom", "chu_to", "dung_hinh"}
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
+
+
+def reaction_tag(reaction: str | None) -> str:
+    """Dấu vân tay của đoạn reaction: đổi reaction → viết lại kịch bản."""
+    return hashlib.sha1(reaction.strip().encode("utf-8")).hexdigest()[:12] if reaction else ""
+
+
+def is_fresh(script: dict | None, reaction: str | None) -> bool:
+    return bool(script) and script.get("tu_reaction", "") == reaction_tag(reaction)
 
 
 def max_counts(duration: float) -> tuple[int, int]:
@@ -29,6 +42,7 @@ def validate(script: dict, duration: float, layout: str = "9:16") -> dict:
         "tieu_de": str(script.get("tieu_de") or "").strip()[:80],
         "loi_binh": str(script.get("loi_binh") or "").strip(),
         "su_kien": [],
+        "tu_reaction": str(script.get("tu_reaction") or ""),
     }
     n_noi = n_fx = 0
     MAX_NOI, MAX_EFFECTS = max_counts(duration)
@@ -45,7 +59,7 @@ def validate(script: dict, duration: float, layout: str = "9:16") -> dict:
             continue
         item = {"giay": t, "loai": loai}
         if loai == "noi":
-            cau = str(e.get("cau") or "").strip()
+            cau = re.sub(r"\s+", " ", _EMOJI.sub("", str(e.get("cau") or ""))).strip()
             if not cau or n_noi >= MAX_NOI:
                 continue
             item["cau"] = cau[:220]
@@ -71,15 +85,20 @@ def validate(script: dict, duration: float, layout: str = "9:16") -> dict:
 
 
 def write_script(analysis: dict, style: str, duration: float, layout: str = "9:16",
-                 video_id: str = "") -> dict:
+                 video_id: str = "", reaction: str | None = None) -> dict:
+    """Viết kịch bản. Có reaction → lời đọc trong video lấy câu từ chính đoạn reaction đó."""
     duration = config.limit_duration(duration)
     resp = ai.generate(
         config.MODEL_TEXT,
-        script_prompt(analysis, style, duration, layout),
-        ai.make_config(json_mode=True, max_tokens=2500, temperature=0.9),
+        script_prompt(analysis, style, duration, layout, reaction),
+        ai.make_config(json_mode=True, max_tokens=min(8192, 2500 + int(duration * 12)),
+                       temperature=0.5 if reaction else 0.9),
     )
     cache.log_usage(video_id, "script", config.MODEL_TEXT, resp.usage_metadata)
     script = validate(ai.parse_json(resp.text), duration, layout)
+    if reaction:
+        script["loi_binh"] = reaction.strip()
+    script["tu_reaction"] = reaction_tag(reaction)
     if video_id:
         cache.save_script(video_id, style, script)
         if script["loi_binh"] and not cache.get_reaction(video_id, style):

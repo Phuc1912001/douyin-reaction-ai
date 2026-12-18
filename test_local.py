@@ -86,8 +86,10 @@ def main() -> int:
             import script_writer
 
             print("\n=== KỊCH BẢN EDIT ===")
-            script = (None if a.no_cache else cache.get_script(vf.video_id, a.style)) or \
-                script_writer.write_script(analysis, a.style, vf.duration, a.layout, vf.video_id)
+            reaction = cache.get_reaction(vf.video_id, a.style)
+            script = None if a.no_cache else cache.get_script(vf.video_id, a.style)
+            if not script_writer.is_fresh(script, reaction):
+                script = script_writer.write_script(analysis, a.style, vf.duration, a.layout, vf.video_id, reaction)
             script["layout"] = a.layout
             print(json.dumps(script, ensure_ascii=False, indent=2))
             out = config.OUTPUT_DIR / f"{vf.video_id}_{a.layout.replace(':', 'x')}.mp4"

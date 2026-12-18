@@ -172,16 +172,17 @@ def _render_segments(src: str, info: dict, plan: Plan, work: Path, report) -> Pa
 
 
 # ------------------------------------------------------------------ bước 4
-def _final(joined: Path, voice_wav: Path, ass: Path, work: Path, out: str, layout: str, total: float,
+def _final(joined: Path, voice_wav: Path, ass: Path | None, work: Path, out: str, layout: str, total: float,
            report) -> None:
     W, H = SIZES[layout]
     box_h = int(H * 0.80) // 2 * 2 if layout == "9:16" else H
+    subs_filter = f"subtitles={ass.name}:fontsdir=fonts," if ass else ""
     fc = (
         f"[0:v]split=2[bgsrc][fgsrc];"
         f"[bgsrc]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
         f"boxblur=8:2,scale={W}:{H},eq=brightness=-0.12[bg];"
         f"[fgsrc]scale={W}:{box_h}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
-        f"[bg][fg]overlay=(W-w)/2:(H-h)/2,subtitles={ass.name}:fontsdir=fonts,format=yuv420p[v];"
+        f"[bg][fg]overlay=(W-w)/2:(H-h)/2,{subs_filter}format=yuv420p[v];"
         f"[0:a]aresample={SR},aformat=channel_layouts=stereo[orig];"
         f"[1:a]aresample={SR},aformat=channel_layouts=stereo,asplit=2[sc][vo];"
         f"[orig][sc]sidechaincompress=threshold=0.03:ratio=10:attack=20:release=400[duck];"
@@ -211,8 +212,12 @@ def render(
     voice: str = tts.DEFAULT_VOICE,
     author: str = "",
     report: Callable[..., None] | None = None,
+    show_text: bool = False,
 ) -> str:
-    """Tạo video reaction. Trả về đường dẫn file .mp4."""
+    """Tạo video reaction. Trả về đường dẫn file .mp4.
+
+    show_text=False: không có chữ nào trên video (giọng AI đã nói rồi) — chỉ zoom, dừng hình, giọng đọc.
+    """
     """report(a, b, chữ, est): tiến độ 0–1, xem progress.py."""
     report = report or (lambda *a, **k: None)
     info = probe(video_path)
@@ -232,7 +237,7 @@ def render(
             plan.add_freeze(t, k)
         elif e["loai"] == "zoom":
             plan.zooms.append((round(t, 2), round(min(t + k, duration), 2)))
-        elif e["loai"] == "chu_to":
+        elif e["loai"] == "chu_to" and show_text:
             memes.append((t, k, e["chu"]))
     speeches.sort(key=lambda s: s.t)
 
@@ -255,24 +260,9 @@ def render(
         voice_wav = work / "voice.wav"
         _voice_track(speeches, total, voice_wav)
 
-        report(0.70, None, "Đang tạo phụ đề và chữ meme…")
-        subs = subtitles.cues_for_video(analysis, plan.out_time)
-        voice_lines = []
-        for i, s in enumerate(speeches):
-            end = s.out_t + s.dur + 0.3
-            if i + 1 < len(speeches):
-                end = min(end, speeches[i + 1].out_t - 0.05)
-            voice_lines.append((s.out_t, end, s.text))
-        meme_lines = []
-        for t, k, text in memes:
-            a = plan.out_time(t)
-            meme_lines.append((a, a + max(k, plan.freezes.get(round(t, 2), 0)), text))
-        credit = f"Nguồn: @{author} trên Douyin" if author else "Nguồn: Douyin"
-        ass = work / "subs.ass"
-        ass.write_text(
-            subtitles.to_ass(W, H, total, subs, voice_lines, meme_lines, script.get("tieu_de", ""), credit),
-            encoding="utf-8",
-        )
+        ass = None
+        if show_text:
+            ass = _write_ass(work, W, H, total, analysis, plan, speeches, memes, script, author, report)
 
         report(0.72, None, "Đang xuất video .mp4…")
         Path(out_path).parent.mkdir(parents=True, exist_ok=True)
@@ -281,3 +271,27 @@ def render(
         return out_path
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _write_ass(work: Path, W: int, H: int, total: float, analysis: dict, plan: Plan, speeches: list[Speech],
+           memes: list[tuple[float, float, str]], script: dict, author: str, report) -> Path:
+    """Phụ đề lời gốc + lời AI + chữ meme + tiêu đề + nguồn (chỉ khi bật hiện chữ)."""
+    report(0.70, None, "Đang tạo phụ đề và chữ meme…")
+    subs = subtitles.cues_for_video(analysis, plan.out_time)
+    voice_lines = []
+    for i, s in enumerate(speeches):
+        end = s.out_t + s.dur + 0.3
+        if i + 1 < len(speeches):
+            end = min(end, speeches[i + 1].out_t - 0.05)
+        voice_lines.append((s.out_t, end, s.text))
+    meme_lines = []
+    for t, k, text in memes:
+        a = plan.out_time(t)
+        meme_lines.append((a, a + max(k, plan.freezes.get(round(t, 2), 0)), text))
+    credit = f"Nguồn: @{author} trên Douyin" if author else "Nguồn: Douyin"
+    ass = work / "subs.ass"
+    ass.write_text(
+        subtitles.to_ass(W, H, total, subs, voice_lines, meme_lines, script.get("tieu_de", ""), credit),
+        encoding="utf-8",
+    )
+    return ass

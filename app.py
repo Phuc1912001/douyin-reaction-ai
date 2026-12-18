@@ -284,7 +284,7 @@ with left:
 st.divider()
 st.subheader("🎞️ Tạo video reaction tự động")
 st.caption(
-    "AI viết kịch bản → giọng đọc tiếng Việt → ghép đúng giây, phụ đề, chữ meme, zoom, dừng hình. "
+    "AI đọc lời reaction bằng giọng tiếng Việt, đúng giây từng cảnh, kèm zoom và dừng hình. "
     "Video ra dài bằng video gốc (cộng vài giây dừng hình), 720p. "
     "Video dài render lâu hơn — nên chạy trên máy tính của bạn (server miễn phí render chậm)."
 )
@@ -298,9 +298,12 @@ voice_label = v2.selectbox(
     help="Muốn giọng Adam thật của ElevenLabs: thêm ELEVENLABS_API_KEY vào Secrets (gói free ~10.000 ký tự/tháng).",
 )
 preview = v3.toggle("Xem trước kịch bản", value=False, help="Tắt để chạy tự động 100%")
+show_text = v3.toggle("Hiện chữ trên video", value=False,
+                      help="Mặc định tắt: không có chữ nào trên video vì giọng AI đã đọc. "
+                           "Bật để thêm phụ đề, chữ meme, tiêu đề và dòng nguồn.")
 
 
-RENDER_STEPS = ["Tạo giọng đọc tiếng Việt", "Dựng video: zoom, dừng hình", "Ghép giọng AI + phụ đề + chữ meme",
+RENDER_STEPS = ["Tạo giọng đọc tiếng Việt", "Dựng video: zoom, dừng hình", "Ghép giọng AI vào video",
                 "Xuất file .mp4"]
 RENDER_PHASES = [0.0, 0.22, 0.67, 0.72]  # tiến độ (0–1) mà editor.render bắt đầu mỗi bước trên
 
@@ -310,12 +313,13 @@ def script_job(an: dict, video_id: str, duration: float, force: bool = False):
     import script_writer
 
     style, lay = S.style, layout  # luồng phụ không đọc được session_state → lấy trước
+    reaction = cache.get_reaction(video_id, style)  # video đọc đúng đoạn reaction đang hiện trên trang
 
     def job(report):
         sc = None if force else cache.get_script(video_id, style)
-        if sc is None:
-            report(0.0, 1.0, "AI đang chọn điểm hài và viết lời bình…", 10)
-            sc = script_writer.write_script(an, style, duration, lay, video_id)
+        if not script_writer.is_fresh(sc, reaction):
+            report(0.0, 1.0, "AI đang cắt lời reaction thành câu và canh đúng giây…", 10)
+            sc = script_writer.write_script(an, style, duration, lay, video_id, reaction)
         return {**sc, "layout": lay}
 
     return job
@@ -324,10 +328,11 @@ def script_job(an: dict, video_id: str, duration: float, force: bool = False):
 def render_job(src: str, sc: dict, an: dict, out: Path, author: str):
     import editor
 
-    voice = tts.VOICES[voice_label]
+    voice, text_on = tts.VOICES[voice_label], show_text
 
     def job(report):
-        return editor.render(src, sc, an, str(out), voice=voice, author=author, report=report)
+        return editor.render(src, sc, an, str(out), voice=voice, author=author, report=report,
+                             show_text=text_on)
 
     return job
 
