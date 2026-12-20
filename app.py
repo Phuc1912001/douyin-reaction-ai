@@ -15,6 +15,7 @@ import config
 import downloader
 import jobs
 import storage
+import translate
 
 st.set_page_config(page_title="Tải video Douyin", page_icon="📥", layout="wide")
 S = st.session_state
@@ -34,6 +35,16 @@ def _info_line(v: dict) -> str:
     shape = "dọc" if h > w else ("vuông" if h == w else "ngang")
     m, s = divmod(int(v.get("duration") or 0), 60)
     return f"**{v.get('author') or 'Douyin'}** · {m}:{s:02d} · {w}×{h} ({shape}) · {_mb(int(v.get('size') or 0))}"
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _vi(title: str) -> str:
+    return translate.to_vi(title)
+
+
+def title_vi(v: dict) -> str:
+    """Tiêu đề tiếng Việt: đã lưu trong kho thì dùng luôn, video cũ chưa có thì dịch (nhớ 1 giờ)."""
+    return v.get("title_vi") or _vi(v.get("title") or "")
 
 
 # ------------------------------------------------------------------ danh sách video (kho hoặc tạm)
@@ -167,7 +178,7 @@ if not lib:
 f1, f2 = st.columns([4, 1])
 q = f1.text_input("🔎 Tìm theo tiêu đề / tác giả", key="lib_q").strip().lower()
 cols = f2.selectbox("Số cột", [3, 4, 5, 6], index=1, key="lib_cols")
-shown = [v for v in lib if not q or q in f"{v.get('title') or ''} {v.get('author') or ''}".lower()]
+shown = [v for v in lib if not q or q in f"{v.get('title') or ''} {v.get('title_vi') or ''} {v.get('author') or ''}".lower()]
 per_page = cols * 3  # 3 hàng mỗi trang
 pages = max(1, -(-len(shown) // per_page))
 page = st.number_input(f"Trang (1–{pages})", 1, pages, 1, key="lib_page") if pages > 1 else 1
@@ -183,8 +194,10 @@ for row in range(0, len(batch), cols):
                 st.error(str(e))
             m, sec = divmod(int(v.get("duration") or 0), 60)
             st.caption(f"**{(v.get('author') or 'Douyin')[:20]}** · {m}:{sec:02d} · {_mb(int(v.get('size') or 0))}")
-            if v.get("title"):
-                st.caption(v["title"][:70] + ("…" if len(v["title"]) > 70 else ""))
+            vi = title_vi(v)
+            t = vi or v.get("title") or ""
+            if t:
+                st.caption(t[:80] + ("…" if len(t) > 80 else ""))
             b1, b2, b3 = st.columns(3)
             b1.download_button("⬇️", lambda vid=vid: Path(video_file(vid)).read_bytes(),
                                v.get("name") or f"{vid}.mp4", mime="video/mp4", type="primary",
@@ -195,7 +208,11 @@ for row in range(0, len(batch), cols):
                     st.caption(f"Lưu lúc {dt.datetime.fromtimestamp(v['saved_at']):%d/%m/%Y %H:%M}")
                 if v.get("source_url"):
                     st.markdown(f"[Mở link gốc trên Douyin]({v['source_url']})")
+                if vi:
+                    st.markdown("**Tiêu đề tiếng Việt**")
+                    st.code(vi, language=None, wrap_lines=True)
                 if v.get("title"):
+                    st.markdown("**Tiêu đề gốc**")
                     st.code(v["title"], language=None, wrap_lines=True)
             with b3.popover("🗑️", width="stretch", help="Xóa"):
                 st.write("Xóa vĩnh viễn video này?")

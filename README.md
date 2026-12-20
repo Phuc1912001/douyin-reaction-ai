@@ -1,6 +1,6 @@
 # Douyin Downloader + kho video
 
-Dán link Douyin rồi nhấn **Enter** → web lấy video **gốc, không logo, không nén** và **lưu vào kho** (không tải về máy bạn)
+Dán link Douyin rồi nhấn **Enter** → web lấy video **gốc, không logo, không nén**, dịch tiêu đề sang tiếng Việt và **lưu vào kho** (không tải về máy bạn)
 → mỗi video có nút xem, **tải về máy** và xóa. Việc chạy nền trên server: **đóng web vẫn chạy tiếp**. Không dùng AI.
 
 Kho lưu lâu dài là dataset **riêng tư** trên Hugging Face (free ~100GB), có mật khẩu.
@@ -25,6 +25,7 @@ Cần cài **ffmpeg** (`winget install ffmpeg` / `brew install ffmpeg`) để đ
 | `app.py` | Giao diện: mật khẩu → ô dán link (Enter là thêm vào hàng chờ) → hàng chờ tự cập nhật → kho: xem / tải về máy / xóa |
 | `jobs.py` | Hàng chờ chạy nền trên server (đóng web vẫn chạy); server khởi động lại thì link chưa xong sẽ mất |
 | `downloader.py` | Link Douyin → .mp4 gốc không logo; ffprobe đọc thông tin video |
+| `translate.py` | Dịch tiêu đề sang tiếng Việt bằng Google Dịch / MyMemory miễn phí (không AI, không key) |
 | `storage.py` | Kho video trên Hugging Face: lưu, liệt kê, tải về, xóa vĩnh viễn |
 | `config.py` | Đọc Secrets, tìm ffmpeg |
 

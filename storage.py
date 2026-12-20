@@ -95,7 +95,7 @@ def _sha256(path: str) -> str:
     return h.hexdigest()
 
 
-META = ("video_id", "name", "author", "title", "duration", "width", "height", "source_url")
+META = ("video_id", "name", "author", "title", "title_vi", "duration", "width", "height", "source_url")
 
 
 def save(item: dict, report=_noop) -> dict:

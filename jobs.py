@@ -1,6 +1,6 @@
 """Hàng chờ chạy nền: dán link xong là việc nằm trên server, đóng web vẫn chạy tiếp.
 
-Một luồng (thread) riêng của server lấy từng link: tải video gốc từ Douyin → lưu vào kho Hugging Face.
+Một luồng (thread) riêng của server lấy từng link: tải video gốc từ Douyin → dịch tiêu đề → lưu vào kho.
 Hàng chờ nằm trong bộ nhớ server nên dùng chung cho mọi tab đang mở. Nếu server khởi động lại
 giữa chừng thì các link chưa xong sẽ mất (video đã lưu vào kho thì vẫn còn).
 """
@@ -16,6 +16,7 @@ from pathlib import Path
 
 import downloader
 import storage
+import translate
 
 KEEP_DONE = 50  # giữ tối đa bấy nhiêu việc đã xong trong danh sách
 
@@ -118,6 +119,8 @@ def _run(job: Job) -> None:
     item = {"video_id": vf.video_id, "path": vf.path, "name": name, "author": vf.author, "title": vf.title,
             "duration": vf.duration, "width": vf.width, "height": vf.height, "source_url": vf.source_url,
             "size": Path(vf.path).stat().st_size}
+    _set(job, msg="Đang dịch tiêu đề…")
+    item["title_vi"] = translate.to_vi(vf.title)  # dịch lỗi thì để trống, vẫn lưu video
     _set(job, video_id=vf.video_id, title=vf.title)
     if storage.enabled():
         try:
