@@ -20,7 +20,6 @@ st.set_page_config(page_title="Tải video Douyin", page_icon="📥", layout="wi
 S = st.session_state
 config.ensure_ffmpeg_on_path()
 
-PAGE_SIZE = 10
 USE_LIB = storage.enabled()  # có kho Hugging Face hay chỉ lưu tạm
 local: dict[str, str] = S.setdefault("local_files", {})  # video_id → file trên server (khỏi tải lại từ kho)
 
@@ -62,7 +61,6 @@ def remove(vid: str) -> None:
     else:
         jobs.remove_tmp(vid)
     downloader.cleanup(local.pop(vid, None))
-    S.pop(f"play_{vid}", None)
 
 
 # ================================================================== khóa mật khẩu
@@ -166,41 +164,45 @@ if not lib:
             else "Video đang được lấy về, xong sẽ hiện ở đây.")
     st.stop()
 
-q = st.text_input("🔎 Tìm theo tiêu đề / tác giả", key="lib_q").strip().lower()
+f1, f2 = st.columns([4, 1])
+q = f1.text_input("🔎 Tìm theo tiêu đề / tác giả", key="lib_q").strip().lower()
+cols = f2.selectbox("Số cột", [3, 4, 5, 6], index=1, key="lib_cols")
 shown = [v for v in lib if not q or q in f"{v.get('title') or ''} {v.get('author') or ''}".lower()]
-pages = max(1, -(-len(shown) // PAGE_SIZE))
+per_page = cols * 3  # 3 hàng mỗi trang
+pages = max(1, -(-len(shown) // per_page))
 page = st.number_input(f"Trang (1–{pages})", 1, pages, 1, key="lib_page") if pages > 1 else 1
+batch = shown[(page - 1) * per_page: page * per_page]
 
-for v in shown[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]:
-    vid = v["video_id"]
-    with st.container(border=True):
-        left, right = st.columns([1, 2])
-        if S.get(f"play_{vid}"):
+for row in range(0, len(batch), cols):
+    for col, v in zip(st.columns(cols), batch[row: row + cols]):
+        vid = v["video_id"]
+        with col.container(border=True):
             try:
-                left.video(video_file(vid))
+                st.video(video_file(vid))
             except storage.StorageError as e:
-                left.error(str(e))
-        elif left.button("▶️ Xem video", key=f"play_btn_{vid}", width="stretch"):
-            S[f"play_{vid}"] = True
-            st.rerun()
-
-        right.markdown(_info_line(v))
-        if v.get("saved_at"):
-            right.caption(f"Lưu lúc {dt.datetime.fromtimestamp(v['saved_at']):%d/%m/%Y %H:%M}"
-                          + (f" · [link gốc]({v['source_url']})" if v.get("source_url") else ""))
-        if v.get("title"):
-            right.code(v["title"], language=None, wrap_lines=True)
-
-        b1, b2 = right.columns(2)
-        b1.download_button("⬇️ Tải về máy", lambda vid=vid: Path(video_file(vid)).read_bytes(),
-                           v.get("name") or f"{vid}.mp4", mime="video/mp4", type="primary",
-                           key=f"dl_{vid}", width="stretch")
-        with b2.popover("🗑️ Xóa", width="stretch"):
-            st.write("Xóa vĩnh viễn video này?")
-            if st.button("Xóa vĩnh viễn", type="primary", key=f"del_{vid}"):
-                try:
-                    with st.spinner("Đang xóa…"):
-                        remove(vid)
-                    st.rerun()
-                except storage.StorageError as e:
-                    st.error(str(e))
+                st.error(str(e))
+            m, sec = divmod(int(v.get("duration") or 0), 60)
+            st.caption(f"**{(v.get('author') or 'Douyin')[:20]}** · {m}:{sec:02d} · {_mb(int(v.get('size') or 0))}")
+            if v.get("title"):
+                st.caption(v["title"][:70] + ("…" if len(v["title"]) > 70 else ""))
+            b1, b2, b3 = st.columns(3)
+            b1.download_button("⬇️", lambda vid=vid: Path(video_file(vid)).read_bytes(),
+                               v.get("name") or f"{vid}.mp4", mime="video/mp4", type="primary",
+                               key=f"dl_{vid}", width="stretch", help="Tải về máy")
+            with b2.popover("ℹ️", width="stretch", help="Thông tin, copy tiêu đề"):
+                st.markdown(_info_line(v))
+                if v.get("saved_at"):
+                    st.caption(f"Lưu lúc {dt.datetime.fromtimestamp(v['saved_at']):%d/%m/%Y %H:%M}")
+                if v.get("source_url"):
+                    st.markdown(f"[Mở link gốc trên Douyin]({v['source_url']})")
+                if v.get("title"):
+                    st.code(v["title"], language=None, wrap_lines=True)
+            with b3.popover("🗑️", width="stretch", help="Xóa"):
+                st.write("Xóa vĩnh viễn video này?")
+                if st.button("Xóa vĩnh viễn", type="primary", key=f"del_{vid}"):
+                    try:
+                        with st.spinner("Đang xóa…"):
+                            remove(vid)
+                        st.rerun()
+                    except storage.StorageError as e:
+                        st.error(str(e))
