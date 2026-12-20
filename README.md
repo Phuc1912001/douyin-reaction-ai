@@ -26,6 +26,7 @@ Cần cài **ffmpeg** (`winget install ffmpeg` / `brew install ffmpeg`) để đ
 | `jobs.py` | Hàng chờ chạy nền trên server (đóng web vẫn chạy); server khởi động lại thì link chưa xong sẽ mất |
 | `downloader.py` | Link Douyin → .mp4 gốc không logo; ffprobe đọc thông tin video |
 | `translate.py` | Dịch tiêu đề sang tiếng Việt bằng Google Dịch / MyMemory miễn phí (không AI, không key) |
+| `auth.py` | Mật khẩu vào web + nhớ đăng nhập 30 ngày (cookie có chữ ký, không chứa mật khẩu; đổi APP_PASSWORD là mọi máy phải đăng nhập lại) |
 | `storage.py` | Kho video trên Hugging Face: lưu, liệt kê, tải về, xóa vĩnh viễn |
 | `config.py` | Đọc Secrets, tìm ffmpeg |
 

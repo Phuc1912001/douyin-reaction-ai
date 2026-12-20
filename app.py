@@ -6,11 +6,11 @@ Chưa cài kho: video chỉ giữ tạm trên server, mất khi app khởi độ
 from __future__ import annotations
 
 import datetime as dt
-import hmac
 from pathlib import Path
 
 import streamlit as st
 
+import auth
 import config
 import downloader
 import jobs
@@ -80,15 +80,24 @@ if USE_LIB:
     if not config.get("APP_PASSWORD"):
         st.warning("Kho video đang khóa vì chưa đặt mật khẩu. Thêm dòng `APP_PASSWORD = \"...\"` vào Secrets.")
         st.stop()
+    if S.get("cookie_action") == "clear":
+        S.cookie_action = None
+        auth.clear_cookie()  # vừa bấm Khóa lại → xóa cookie nhớ đăng nhập
+    if not S.get("unlocked") and not S.get("locked_out") and auth.remembered():
+        S.unlocked = True  # cookie nhớ đăng nhập còn hạn → vào luôn
     if not S.get("unlocked"):
         with st.form("unlock"):
             pw = st.text_input("Mật khẩu", type="password")
+            remember = st.checkbox(f"Nhớ đăng nhập trên máy này {auth.DAYS} ngày", value=True)
             if st.form_submit_button("🔓 Mở khóa", type="primary"):
-                if hmac.compare_digest(pw.encode(), str(config.get("APP_PASSWORD")).encode()):
-                    S.unlocked = True
+                if auth.check_password(pw):
+                    S.unlocked, S.locked_out = True, False
+                    S.cookie_action = "write" if remember else None
                     st.rerun()
                 st.error("Sai mật khẩu.")
         st.stop()
+    if S.pop("cookie_action", None) == "write":
+        auth.write_cookie()
 
 # ================================================================== dán link
 st.caption("Dán link Douyin rồi nhấn **Enter**: web lấy video gốc **không logo, không nén** và "
@@ -164,8 +173,8 @@ if USE_LIB:
     if h2.button("🔄 Làm mới", width="stretch"):
         S.lib = None
         st.rerun()
-    if h3.button("🔒 Khóa lại", width="stretch"):
-        S.unlocked = False
+    if h3.button("🔒 Khóa lại", width="stretch", help="Khóa và quên đăng nhập trên máy này"):
+        S.unlocked, S.locked_out, S.cookie_action = False, True, "clear"
         st.rerun()
 else:
     h1.markdown(f"### Video đã tải · {len(lib)} video · {_mb(used)}")
