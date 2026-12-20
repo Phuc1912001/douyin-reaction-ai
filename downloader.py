@@ -8,13 +8,10 @@ Cả hai đều hỏng → giao diện hiện ô tải file .mp4 lên.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import shutil
 import subprocess
-import tempfile
-import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,7 +46,7 @@ class Blocked(DownloadError):
 
 MSG_INVALID = "Link không đúng. Hãy dán link Douyin dạng https://v.douyin.com/... hoặc douyin.com/video/..."
 MSG_UNAVAILABLE = "Video này đang để riêng tư, đã bị xóa, hoặc không phải video (bài ảnh)."
-MSG_BLOCKED = "Douyin đang chặn máy chủ tải video. Bạn tải file .mp4 về máy rồi tải lên ở ô bên dưới nhé."
+MSG_BLOCKED = "Douyin đang chặn máy chủ tải video. Thử lại sau vài phút nhé."
 
 
 @dataclass
@@ -245,38 +242,6 @@ def download_original(text: str, dest_dir: Path | None = None, report=_noop) -> 
                      width=meta["width"], height=meta["height"])
 
 
-def download(text: str, dest_dir: Path | None = None, report=_noop) -> VideoFile:
-    """Dán link/text chia sẻ → VideoFile (nén nếu cần; cắt nếu có đặt MAX_SECONDS).
-
-    report(a, b, chữ, est) nhận tiến độ 0–1: 0–5% đọc link, 5–75% tải, 75–100% cắt/nén.
-    """
-    sub = lambda lo, hi: (lambda a, b=None, d="", est=None: report(  # noqa: E731
-        lo + (hi - lo) * a, None if b is None else lo + (hi - lo) * b, d, est))
-    report(0.0, 0.05, "Đang đọc link…", 3)
-    vid, url, info = _fetch_info(text)
-    dest_dir = dest_dir or config.TMP_DIR
-    raw = Path(dest_dir) / f"dy_{vid}_{uuid.uuid4().hex[:6]}.mp4"
-    _download_file(info["play_url"], raw, sub(0.05, 0.75))
-    vf = prepare(str(raw), f"dy_{vid}", sub(0.75, 1.0))
-    vf.source_url = url
-    vf.author = info["author"]
-    vf.title = info["title"]
-    return vf
-
-
-def from_upload(data: bytes, filename: str = "upload.mp4", dest_dir: Path | None = None,
-                report=_noop) -> VideoFile:
-    """File người dùng tải lên → VideoFile. ID = hash nội dung, để file trùng cũng dùng được cache."""
-    if config.MAX_DOWNLOAD_MB and len(data) > config.MAX_DOWNLOAD_MB * 1024 * 1024:
-        raise DownloadError(f"File nặng hơn {config.MAX_DOWNLOAD_MB}MB, chọn video ngắn hơn nhé.")
-    vid = "up_" + hashlib.sha1(data).hexdigest()[:16]
-    ext = Path(filename).suffix.lower() or ".mp4"
-    raw = Path(dest_dir or config.TMP_DIR) / f"{vid}_{uuid.uuid4().hex[:6]}{ext}"
-    report(0.0, 0.1, "Đang lưu file…", 2)
-    raw.write_bytes(data)
-    return prepare(str(raw), vid, report)
-
-
 # ------------------------------------------------------------------ ffmpeg
 def probe(path: str) -> dict:
     """Trả về {'duration': giây, 'has_audio': bool, 'width', 'height'}."""
@@ -299,61 +264,6 @@ def probe(path: str) -> dict:
         "width": int(v.get("width") or 0),
         "height": int(v.get("height") or 0),
     }
-
-
-def run_ffmpeg(args: list[str], cwd: str | None = None, timeout: int = 900,
-               duration: float | None = None, on_progress=None) -> None:
-    """Chạy ffmpeg. Có duration + on_progress thì báo tiến độ thật (0–1) theo thời gian đã xử lý."""
-    cmd = [config.ffmpeg_bin("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y"]
-    if not (duration and on_progress):
-        p = subprocess.run(cmd + args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           cwd=cwd, timeout=timeout)
-        if p.returncode != 0:
-            raise RuntimeError("ffmpeg lỗi:\n" + p.stderr[-2000:])
-        return
-    with tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(cmd + ["-progress", "pipe:1", "-nostats", *args], stdout=subprocess.PIPE,
-                             stderr=err, cwd=cwd, text=True, encoding="utf-8", errors="replace")
-        t0 = time.time()
-        for line in p.stdout:
-            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
-                try:
-                    sec = int(line.split("=", 1)[1]) / 1_000_000
-                    on_progress(min(sec / duration, 1.0))
-                except ValueError:
-                    pass
-            if time.time() - t0 > timeout:
-                p.kill()
-                raise RuntimeError("ffmpeg chạy quá lâu.")
-        p.wait()
-        if p.returncode != 0:
-            err.seek(0)
-            raise RuntimeError("ffmpeg lỗi:\n" + err.read().decode("utf-8", "replace")[-2000:])
-
-
-def prepare(path: str, video_id: str, report=_noop) -> VideoFile:
-    """Nén về 720p nếu file nặng; chỉ cắt khi có đặt MAX_SECONDS trong Secrets."""
-    info = probe(path)
-    dur = info["duration"]
-    size_mb = Path(path).stat().st_size / 1024 / 1024
-    too_long = config.MAX_SECONDS > 0 and dur > config.MAX_SECONDS + 0.5
-    too_big = size_mb > 20 or max(info["width"], info["height"]) > 1280
-    if too_long or too_big:
-        out = str(Path(path).with_name(Path(path).stem + "_prep.mp4"))
-        args = ["-i", path]
-        if too_long:
-            args += ["-t", str(config.MAX_SECONDS)]
-        scale = "scale='if(gt(iw,ih),-2,720)':'if(gt(iw,ih),720,-2)'" if too_big else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
-        args += ["-vf", scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
-                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
-        label = "Đang cắt và nén video" if too_long else "Đang nén video"
-        report(0.1, 0.1, label + "…")
-        run_ffmpeg(args, duration=config.limit_duration(dur),
-                   on_progress=lambda f: report(0.1 + 0.9 * f, None, f"{label} {int(f * 100)}%"))
-        Path(path).unlink(missing_ok=True)
-        path = out
-        info = probe(path)
-    return VideoFile(path=path, video_id=video_id, duration=info["duration"], has_audio=info["has_audio"])
 
 
 def cleanup(*paths: str | None) -> None:

@@ -1,9 +1,10 @@
-# Douyin Reaction AI
+# Douyin Downloader + kho video
 
-Dán link Douyin → AI xem hết video (hình, lời thoại tiếng Trung, chữ trên màn hình) → tóm tắt, giải thích văn hóa,
-phụ đề tiếng Việt và lời reaction hài hước → (tùy chọn) tự edit thành video reaction có giọng AI.
+Dán link Douyin rồi nhấn **Enter** → web lấy video **gốc, không logo, không nén** và **lưu vào kho** (không tải về máy bạn)
+→ mỗi video có nút xem, **tải về máy** và xóa. Việc chạy nền trên server: **đóng web vẫn chạy tiếp**. Không dùng AI.
 
-Kế hoạch chi tiết: [Kế hoạch website AI reaction video Douyin (A→Z).md](<Kế hoạch website AI reaction video Douyin (A→Z).md>)
+Kho lưu lâu dài là dataset **riêng tư** trên Hugging Face (free ~100GB), có mật khẩu.
+Chưa cài kho thì video chỉ giữ tạm trên server và mất khi app khởi động lại.
 
 ## Chạy trên máy
 
@@ -11,52 +12,35 @@ Kế hoạch chi tiết: [Kế hoạch website AI reaction video Douyin (A→Z).
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-copy .streamlit\secrets.toml.example .streamlit\secrets.toml   # rồi điền GEMINI_API_KEY
+copy .streamlit\secrets.toml.example .streamlit\secrets.toml   # rồi điền HF_TOKEN, APP_PASSWORD
 streamlit run app.py
 ```
 
-Cần cài **ffmpeg** (`winget install ffmpeg` / `brew install ffmpeg`). Lấy API key ở aistudio.google.com → Get API key.
-
-Thử không cần giao diện:
-
-```bash
-python test_local.py video.mp4                    # phân tích + phụ đề + reaction
-python test_local.py https://v.douyin.com/xxxx    # tải từ Douyin
-python test_local.py video.mp4 --video            # tạo luôn video reaction (output/)
-python test_local.py video.mp4 --res HIGH --fps 2 # chữ nhỏ / cắt cảnh nhanh
-```
+Cần cài **ffmpeg** (`winget install ffmpeg` / `brew install ffmpeg`) để đọc độ dài / kích thước video.
 
 ## Cấu trúc
 
 | File | Việc |
 | --- | --- |
-| `app.py` | Giao diện Streamlit, nối các phần |
-| `downloader.py` | Link Douyin → .mp4 (nén 720p nếu nặng); file tải lên |
-| `analyzer.py` | Bước 1: Gemini xem video → JSON phân tích |
-| `reactor.py` | Bước 2: JSON → lời reaction (stream) |
-| `subtitles.py` | Phụ đề .vtt / .srt / .ass |
-| `prompts.py` | Prompt phân tích + 4 phong cách |
-| `cache.py` | SQLite: phân tích, reaction, kịch bản, token, lượt dùng |
-| `limits.py` | 5 video mới / người / ngày |
-| `ai.py`, `config.py` | Gemini client, lỗi 429 thân thiện, đọc Secrets |
-| `script_writer.py`, `tts.py`, `editor.py` | Giai đoạn 5: kịch bản edit → giọng đọc → video .mp4 |
-| `pages/1_Tai_video.py` | Trang 📥 Tải video: 1 hoặc nhiều link → video gốc không logo, không nén + tiêu đề dịch tiếng Việt (+ phụ đề .srt nếu bật) → tải từng file hoặc .zip |
-| `translator.py` | Dịch tiêu đề Douyin sang tiếng Việt; AI xem bản sao video để làm phụ đề .srt |
+| `app.py` | Giao diện: mật khẩu → ô dán link (Enter là thêm vào hàng chờ) → hàng chờ tự cập nhật → kho: xem / tải về máy / xóa |
+| `jobs.py` | Hàng chờ chạy nền trên server (đóng web vẫn chạy); server khởi động lại thì link chưa xong sẽ mất |
+| `downloader.py` | Link Douyin → .mp4 gốc không logo; ffprobe đọc thông tin video |
+| `storage.py` | Kho video trên Hugging Face: lưu, liệt kê, tải về, xóa vĩnh viễn |
+| `config.py` | Đọc Secrets, tìm ffmpeg |
 
-## Cấu hình (Secrets)
+## Kho video (Hugging Face)
 
-Xem `.streamlit/secrets.toml.example`. Đổi model/độ phân giải/hạn mức ở đó, không cần sửa code:
-`MODEL_ANALYZE`, `MODEL_TEXT`, `MEDIA_RES` (mặc định LOW để tiết kiệm token), `FPS`, `THINKING_BUDGET`,
-`MAX_SECONDS` (0 = không cắt), `MAX_DOWNLOAD_MB` (0 = không giới hạn), `DAILY_LIMIT`, `DOUYIN_API_URL` (máy chủ Douyin_TikTok_Download_API nếu tự chạy).
+Streamlit Cloud xóa file mỗi khi app khởi động lại, nên video lưu lâu dài nằm ở một dataset **riêng tư** trên Hugging Face.
+
+1. Đăng ký huggingface.co (free, không cần thẻ) → **Settings → Access Tokens → Create new token**, loại **Write**.
+2. Thêm vào Secrets: `HF_TOKEN = "hf_..."` và `APP_PASSWORD = "..."` (mật khẩu vào web).
+3. App tự tạo dataset riêng tư `<tài khoản>/douyin-videos`: `videos/<id>.mp4` + `index.json`.
+
+Xóa video trong app sẽ xóa vĩnh viễn file trên Hugging Face để trả lại dung lượng.
 
 ## Deploy lên Streamlit Community Cloud
 
 1. `git push` code lên GitHub (kiểm tra `git status` không có `secrets.toml`, `.venv`, `*.mp4`).
 2. share.streamlit.io → **Create app** → chọn repo, nhánh `main`, file `app.py`.
-3. **Advanced settings**: Python 3.12, dán `GEMINI_API_KEY = "..."` vào ô **Secrets**.
+3. **Advanced settings**: Python 3.12, dán `HF_TOKEN` và `APP_PASSWORD` vào ô **Secrets**.
 4. **Deploy**. `packages.txt` tự cài ffmpeg trên server.
-
-Lưu ý: Douyin có thể chặn server nước ngoài → dùng ô "Tải file .mp4 lên". Cache SQLite mất khi app ngủ.
-Phần tạo video nên chạy trên máy của bạn (server miễn phí ~1GB RAM render chậm).
-
-Font phụ đề: Be Vietnam Pro (SIL Open Font License, xem `fonts/OFL.txt`).
